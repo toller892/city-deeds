@@ -1,0 +1,23 @@
+{
+  "human": {
+    "protocol": "openai",
+    "label": "青港商会",
+    "base_url": "",
+    "model": "",
+    "api_key": ""
+  },
+  "dwarf": {
+    "protocol": "openai",
+    "label": "金谷商会",
+    "base_url": "",
+    "model": "",
+    "api_key": ""
+  },
+  "elf": {
+    "protocol": "openai",
+    "label": "紫桥商会",
+    "base_url": "",
+    "model": "",
+    "api_key": ""
+  }
+}

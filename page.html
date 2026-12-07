@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#183c40">
+  <title>城契 · 三方商会</title>
+  <!-- STYLE -->
+</head>
+<body>
+  <a class="skip" href="#board-title">跳到棋盘</a>
+  <header class="masthead">
+    <div class="mast-inner">
+      <div class="brand"><span class="seal" aria-hidden="true"><i></i></span><b>城契</b><span class="edition">三方商会</span></div>
+      <div class="mast-tools"><span id="connection" class="connection">离线本地</span><button id="export" type="button"><i aria-hidden="true" class="download-icon"></i>导出战报</button></div>
+    </div>
+  </header>
+  <main class="layout">
+    <section class="play-area" aria-labelledby="board-title">
+      <div class="section-heading">
+        <div><h1 id="board-title" tabindex="-1">港城棋盘</h1><p>顺时针巡港<span>·</span>购地收租<span>·</span>逐级营建</p></div>
+        <div class="round-box"><span>已购地契</span><b id="owned-count">00</b><small id="property-count"></small></div>
+      </div>
+      <div class="board" id="board" aria-label="港城环形棋盘">
+        <section class="harbour" aria-label="港区与对局状态">
+          <div class="harbour-head">
+            <div><div class="phase-line"><span id="round">第 1 / 16 轮</span><i aria-hidden="true"></i><span id="phase">准备开局</span></div><h2 id="turn-name">商会就位</h2></div>
+            <div class="dice-panel"><span>双骰点数</span><div id="dice" role="img" aria-label="尚未掷骰"></div></div>
+          </div>
+          <div class="harbour-chart" aria-hidden="true"><div id="island"></div><i class="north">N</i></div>
+          <p class="harbour-foot" id="instruction" role="status"></p>
+        </section>
+      </div>
+      <div class="actions" aria-label="对局控制">
+        <button id="start" class="primary" type="button"><i aria-hidden="true"></i><span>启动对局</span></button>
+        <button id="step" type="button"><i class="step-icon" aria-hidden="true"></i>单步</button>
+        <button id="reset" type="button"><span aria-hidden="true">↻</span>新局</button>
+        <label class="speed-label">速度<select id="speed" aria-label="对局速度"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select></label>
+      </div>
+    </section>
+    <aside class="side">
+      <section class="ledger" aria-labelledby="ledger-title">
+        <header class="panel-heading"><h2 id="ledger-title">商会账本</h2><span>三方资产</span></header>
+        <div id="guilds"></div>
+      </section>
+      <section class="journal" aria-labelledby="journal-title">
+        <header class="panel-heading"><h2 id="journal-title">航务日志</h2><span>最近动态</span></header>
+        <ol id="logs" aria-label="最近对局日志，最新在前"></ol>
+      </section>
+    </aside>
+  </main>
+  <noscript>请启用 JavaScript 以运行本地棋盘。</noscript>
+  <!-- SCRIPTS -->
+</body>
+</html>
