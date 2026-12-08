@@ -3,52 +3,281 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#183c40">
-  <title>城契 · 三方商会</title>
+  <meta name="theme-color" content="#2a2350">
+  <title>季风商路 · 海峡市集</title>
   <!-- STYLE -->
 </head>
-<body>
-  <a class="skip" href="#board-title">跳到棋盘</a>
+<body data-weather="clear">
+  <a class="skip" href="#harbour">跳到港景</a>
+
+  <!-- The hand-painted harbour town fills the whole window; ambient layers sit in image coordinates. -->
+  <div class="backdrop" aria-hidden="true">
+    <div class="pano" id="pano">
+      <i class="amb water-shimmer"></i>
+      <i class="amb quay-glint"></i>
+      <i class="amb ferry-wake"><b></b><b></b><b></b></i>
+      <i class="amb smoke"><b></b><b></b><b></b><b></b><b></b></i>
+      <i class="amb lamp" style="--x:0.6%;--y:39%"></i>
+      <i class="amb lamp" style="--x:2.6%;--y:40%"></i>
+      <i class="amb lamp" style="--x:9.6%;--y:39%"></i>
+      <i class="amb lamp" style="--x:14%;--y:39%"></i>
+      <i class="amb lamp" style="--x:15.8%;--y:39.4%"></i>
+      <i class="amb lamp" style="--x:1.3%;--y:62%"></i>
+      <i class="amb lamp" style="--x:5%;--y:64%"></i>
+      <i class="amb lamp" style="--x:7.6%;--y:66%"></i>
+      <i class="amb lamp" style="--x:11.6%;--y:68%"></i>
+      <i class="amb lamp" style="--x:14.4%;--y:67%"></i>
+      <i class="amb lamp" style="--x:84%;--y:66%"></i>
+      <i class="amb lamp" style="--x:86.4%;--y:63.4%"></i>
+      <i class="amb lamp" style="--x:90%;--y:63.4%"></i>
+      <i class="amb lamp" style="--x:93%;--y:58%"></i>
+      <i class="amb lamp" style="--x:98.4%;--y:58%"></i>
+      <i class="amb window" style="--x:77.8%;--y:37%"></i>
+      <i class="amb window" style="--x:86%;--y:36%"></i>
+      <i class="amb window" style="--x:95.6%;--y:37.4%"></i>
+      <i class="amb window" style="--x:71.8%;--y:39%"></i>
+    </div>
+    <div class="weather-veil"></div>
+    <div class="rainfall"></div>
+  </div>
+
   <header class="masthead">
-    <div class="mast-inner">
-      <div class="brand"><span class="seal" aria-hidden="true"><i></i></span><b>城契</b><span class="edition">三方商会</span></div>
-      <div class="mast-tools"><span id="connection" class="connection">离线本地</span><button id="export" type="button"><i aria-hidden="true" class="download-icon"></i>导出战报</button></div>
+    <div class="brand"><span class="seal" aria-hidden="true"><i></i></span><b id="world-title">季风商路</b><span class="edition" id="world-subtitle">海峡市集</span></div>
+    <div class="hud" aria-live="off">
+      <div class="phase-line"><span id="round" class="round">第 1 / 16 轮</span><span id="phase">准备开局</span><span id="weather" class="weather-chip" data-weather="clear">晴</span></div>
+      <h1 id="turn-name" class="turn-name" tabindex="-1">雨歇，瓜拉湾开市</h1>
+      <p class="instruction" id="instruction" role="status"></p>
+      <div class="dice" id="dice" role="img" aria-label="尚未掷骰"></div>
+    </div>
+    <div class="mast-tools">
+      <button id="kraken-toggle" type="button" class="tool kraken-btn" aria-expanded="false" aria-pressed="false" aria-controls="kraken-panel" title="展开 Kraken 实时行情面板 (K)"><span class="kraken-dot" aria-hidden="true"></span><span>Kraken 盘面</span><small id="kraken-pill" class="kraken-pill">实时</small></button>
+      <span id="connection" class="connection">离线本地</span>
+      <button id="export" type="button" class="tool" title="导出整局 JSON 战报"><i aria-hidden="true" class="download-icon"></i>导出</button>
+      <!-- Wide desktop: these sit inline (display: contents). ≤1180px: folded behind 更多. -->
+      <div class="mast-secondary" id="mast-secondary" role="group" aria-label="更多工具">
+        <button id="archive-open" type="button" class="tool" title="世界档案与规则">档案</button>
+        <button id="sound" type="button" class="tool" aria-pressed="false" title="声音 (M)">声音 开</button>
+        <button id="motion" type="button" class="tool" aria-pressed="false" title="减少动态">减动效</button>
+        <button id="scenic" type="button" class="tool" aria-pressed="false" title="隐藏界面赏景 (H)">赏景</button>
+        <button id="fullscreen" type="button" class="tool" aria-pressed="false" title="全屏 (Shift+F)">全屏</button>
+      </div>
+      <button id="mast-more" type="button" class="tool mast-more" aria-expanded="false" aria-controls="mast-secondary" title="档案、声音、减动效、赏景、全屏">更多</button>
+      <button id="rail-toggle" type="button" class="tool rail-toggle" aria-expanded="false" aria-controls="rail" title="商号名册与搜索 (R)">名册</button>
     </div>
   </header>
-  <main class="layout">
-    <section class="play-area" aria-labelledby="board-title">
-      <div class="section-heading">
-        <div><h1 id="board-title" tabindex="-1">港城棋盘</h1><p>顺时针巡港<span>·</span>购地收租<span>·</span>逐级营建</p></div>
-        <div class="round-box"><span>已购地契</span><b id="owned-count">00</b><small id="property-count"></small></div>
+
+  <main class="playfield">
+    <section class="stage-wrap" aria-labelledby="board-title">
+      <h2 id="board-title" class="visually-hidden">瓜拉湾港埠</h2>
+      <div class="stage-safe" id="stage-safe" aria-hidden="true"></div>
+      <div class="stage" id="stage">
+        <canvas id="harbour" tabindex="0" aria-label="瓜拉湾立体港景：环港街市，中央为港湾" role="img"></canvas>
+        <div class="stage-layer" id="stage-layer"></div>
       </div>
-      <div class="board" id="board" aria-label="港城环形棋盘">
-        <section class="harbour" aria-label="港区与对局状态">
-          <div class="harbour-head">
-            <div><div class="phase-line"><span id="round">第 1 / 16 轮</span><i aria-hidden="true"></i><span id="phase">准备开局</span></div><h2 id="turn-name">商会就位</h2></div>
-            <div class="dice-panel"><span>双骰点数</span><div id="dice" role="img" aria-label="尚未掷骰"></div></div>
-          </div>
-          <div class="harbour-chart" aria-hidden="true"><div id="island"></div><i class="north">N</i></div>
-          <p class="harbour-foot" id="instruction" role="status"></p>
-        </section>
-      </div>
-      <div class="actions" aria-label="对局控制">
-        <button id="start" class="primary" type="button"><i aria-hidden="true"></i><span>启动对局</span></button>
-        <button id="step" type="button"><i class="step-icon" aria-hidden="true"></i>单步</button>
-        <button id="reset" type="button"><span aria-hidden="true">↻</span>新局</button>
-        <label class="speed-label">速度<select id="speed" aria-label="对局速度"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select></label>
+      <p class="stage-hint" id="stage-hint">拖动转镜头 · 滚轮缩放 · 点地名看详情</p>
+      <div class="board" id="board" aria-label="瓜拉湾俯视棋盘：每行一个商区，按行走顺序排列" hidden>
+        <div class="board-grid" id="board-grid"></div>
+        <p class="harbour-foot" id="board-weather"></p>
       </div>
     </section>
-    <aside class="side">
-      <section class="ledger" aria-labelledby="ledger-title">
-        <header class="panel-heading"><h2 id="ledger-title">商会账本</h2><span>三方资产</span></header>
-        <div id="guilds"></div>
+
+    <section class="dock" aria-label="对局控制">
+      <section class="watch-turn" id="watch-turn" aria-label="本手实况" hidden>
+        <div class="watch-route"><strong id="watch-actor"></strong><span id="watch-route"></span></div>
+        <div class="watch-result" role="status">
+          <b id="watch-status"></b><span id="watch-detail"></span><strong id="watch-delta" hidden></strong>
+        </div>
+        <p id="watch-summary" class="watch-summary" hidden></p>
+        <div id="watch-history" class="watch-history" aria-label="最近实况"></div>
       </section>
-      <section class="journal" aria-labelledby="journal-title">
-        <header class="panel-heading"><h2 id="journal-title">航务日志</h2><span>最近动态</span></header>
+      <div class="tile-info" id="tile-info" aria-live="polite"></div>
+      <div class="dock-row">
+        <div class="actions">
+          <button id="start" class="primary" type="button" title="启停 (空格)"><i aria-hidden="true"></i><span>启动对局</span></button>
+          <button id="step" type="button" title="单步 (N)"><i class="step-icon" aria-hidden="true"></i>单步</button>
+          <button id="reset" type="button" title="换种子开新局"><span aria-hidden="true">↻</span>新局</button>
+          <label class="speed-label">速度<select id="speed" aria-label="对局速度"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select></label>
+        </div>
+        <div class="segmented" role="group" aria-label="视角">
+          <button type="button" id="view-3d" aria-pressed="true" title="立体港景 (V)">立体</button>
+          <button type="button" id="view-board" aria-pressed="false" title="俯视棋盘 (V)">俯视</button>
+        </div>
+        <div class="camera-tools" id="camera-tools" role="group" aria-label="港景镜头">
+          <button type="button" id="cam-left" title="向左转 (Q)" aria-label="镜头向左转">⟲</button>
+          <button type="button" id="cam-right" title="向右转 (E)" aria-label="镜头向右转">⟳</button>
+          <button type="button" id="cam-tilt" title="切换俯仰 (T)" aria-label="切换俯仰角">俯仰</button>
+          <button type="button" id="cam-in" title="拉近 (+)" aria-label="拉近">＋</button>
+          <button type="button" id="cam-out" title="拉远 (-)" aria-label="拉远">－</button>
+          <button type="button" id="cam-follow" aria-pressed="true" title="切换自动导播和自由镜头 (F)">导播开启</button>
+          <button type="button" id="cam-reset" title="复位镜头" aria-label="复位镜头">复位</button>
+        </div>
+      </div>
+      <p class="keys" id="keys">空格 启停 · N 单步 · V 视角 · Q/E 转 · [ ] 换商号 · 1–8 筛区 · M 声音 · H 赏景 · L 日志 · R 名册 · Shift+F 全屏 · 种子 <b id="seed-label"></b></p>
+    </section>
+
+    <section class="journal" id="journal" aria-labelledby="journal-title">
+      <button type="button" class="journal-toggle" id="journal-toggle" aria-expanded="false" aria-controls="journal-body" title="展开日志 (L)">
+        <b id="journal-title">开市日志</b><span id="journal-latest" class="journal-latest">最新在前</span>
+      </button>
+      <div class="journal-body" id="journal-body" hidden>
+        <div class="journal-filters" role="group" aria-label="日志筛选">
+          <button type="button" id="log-major" aria-pressed="false">只看大事</button>
+          <button type="button" id="log-tracked" aria-pressed="false">只看追踪商号</button>
+          <span id="log-count" class="log-count"></span>
+        </div>
         <ol id="logs" aria-label="最近对局日志，最新在前"></ol>
+      </div>
+    </section>
+
+    <aside class="rail" id="rail" aria-label="港区总览与商号名册">
+      <section class="overview" aria-labelledby="overview-title">
+        <header class="rail-head"><h2 id="overview-title">港区总览</h2><span class="owned"><b id="owned-count">00</b><small id="property-count"></small> 铺已购</span></header>
+        <div class="overview-body">
+          <svg id="minimap" class="minimap" role="group" aria-label="俯视缩略总图：点格定位"></svg>
+          <ol id="districts" class="districts" aria-label="八个商区局势"></ol>
+        </div>
+      </section>
+      <section class="roster" aria-labelledby="roster-title">
+        <header class="rail-head">
+          <h2 id="roster-title">商号名册</h2>
+          <button type="button" id="roster-expand" class="roster-expand" aria-pressed="false" aria-controls="roster-list" title="展开全部商号的明细行（R）">展开</button>
+          <span id="ledger-count" class="ledger-count visually-hidden"></span>
+          <label class="seat-label"><span class="visually-hidden">席位</span><select id="player-count" aria-label="参赛商号数"></select></label>
+          <span class="quick" role="group" aria-label="快捷开局"><button type="button" data-seats="10">10</button><button type="button" data-seats="16">16</button><button type="button" data-seats="20">20</button></span>
+        </header>
+        <div class="roster-filters">
+          <input id="roster-search" type="search" placeholder="搜商号 / 印记" aria-label="按名称筛选商号" autocomplete="off">
+          <select id="roster-district" aria-label="按商区筛选"></select>
+          <button type="button" id="roster-here" aria-pressed="false" title="只看所选地格上的商号">同格</button>
+          <button type="button" id="roster-sort" aria-pressed="false" title="按净资产排名排序">按排名</button>
+        </div>
+        <div class="roster-cols" aria-hidden="true"><span title="净资产名次">名</span><span>商号</span><span>位置</span><span>现金</span><span>货单</span></div>
+        <ol id="roster-list" class="roster-list" aria-label="商号名册"></ol>
+        <p class="roster-foot" id="roster-foot"></p>
       </section>
     </aside>
+
+    <aside class="ledger" id="ledger" aria-labelledby="ledger-title" hidden>
+      <header class="ledger-head">
+        <span class="crest piece-crest" id="ledger-crest" aria-hidden="true"></span>
+        <h2 id="ledger-title">账本</h2>
+        <button type="button" id="ledger-close" class="ledger-close" aria-label="关闭账本 (Esc)">×</button>
+      </header>
+      <div class="ledger-tools">
+        <button type="button" id="ledger-focus">定位</button>
+        <button type="button" id="ledger-track" aria-pressed="false">追踪</button>
+        <button type="button" id="ledger-prev" aria-label="上一家 ([)">‹</button>
+        <button type="button" id="ledger-next" aria-label="下一家 (])">›</button>
+      </div>
+      <div id="ledger-body" class="ledger-body"></div>
+    </aside>
   </main>
+
+  <button type="button" class="scenic-exit" id="scenic-exit" hidden>回到操作界面 · H</button>
+
+  <dialog class="archive" id="archive" aria-labelledby="archive-title">
+    <header><h2 id="archive-title">世界档案</h2><button type="button" id="archive-close" aria-label="关闭档案">×</button></header>
+    <div class="archive-body">
+      <p id="world-intro"></p>
+      <section aria-labelledby="timeline-title"><h2 id="timeline-title">瓜拉湾纪事</h2><ol id="world-timeline"></ol></section>
+      <section aria-labelledby="merchants-title"><h2 id="merchants-title">商号来历</h2><ul id="world-merchants"></ul></section>
+      <section aria-labelledby="controls-title" class="wide"><h2 id="controls-title">桌面操作</h2>
+        <ul class="controls">
+          <li><kbd>空格</kbd>启动 / 暂停对局</li>
+          <li><kbd>N</kbd>单步：掷骰或结算一手</li>
+          <li><kbd>V</kbd>立体港景 ⇄ 俯视商区表</li>
+          <li><kbd>Q</kbd><kbd>E</kbd>转镜头 · <kbd>T</kbd>俯仰 · <kbd>+</kbd><kbd>-</kbd>缩放</li>
+          <li><kbd>F</kbd>镜头跟随执棋商号</li>
+          <li><kbd>[</kbd><kbd>]</kbd>上一家 / 下一家商号（打开账本并定位）</li>
+          <li><kbd>1</kbd>–<kbd>8</kbd>按商区筛选名册并定位，<kbd>0</kbd>清除</li>
+          <li><kbd>L</kbd>展开日志 · <kbd>H</kbd>隐藏界面赏景 · <kbd>M</kbd>声音开关（第一次点击或按键后才会发声）</li>
+          <li><kbd>Shift</kbd>+<kbd>F</kbd>全屏 · <kbd>Esc</kbd>跳过演出 / 关闭账本</li>
+          <li>鼠标：拖动港景转镜头，滚轮缩放，点地名、总图格子或名册行定位；名册 ◎ 追踪一家商号。俯视表里双击地格回到港景定位。</li>
+          <li>网址参数：<code>?players=2..20</code> · <code>seed=</code> · <code>speed=1|2|4|8</code> · <code>view=board</code> · <code>motion=reduce</code> · <code>autoplay=1</code> · <code>journal=open</code></li>
+        </ul>
+      </section>
+      <section aria-labelledby="rules-title" class="wide"><h2 id="rules-title">船期货单怎么结算</h2><ol id="world-rules" class="rules"></ol></section>
+      <section aria-labelledby="culture-title" class="wide"><h2 id="culture-title">街景与货物出处</h2><ul id="world-culture" class="culture"></ul></section>
+    </div>
+  </dialog>
+
+  <section id="kraken-panel" class="kraken-panel" aria-label="Kraken 实时行情面板" hidden>
+    <header class="kd-head">
+      <div class="kd-brand">
+        <span class="kd-logo" aria-hidden="true">K</span>
+        <div>
+          <h2>Kraken 实时盘面</h2>
+          <span id="kraken-status" class="kd-status" data-mode="connecting">正在连接 Kraken…</span>
+        </div>
+      </div>
+      <div id="kraken-pairs" class="kd-pairs" role="group" aria-label="切换交易对"></div>
+      <div class="kd-head-actions">
+        <span class="kd-sync">更新 <b id="kd-updated">—</b></span>
+        <button id="kraken-refresh" type="button" class="kd-btn" title="立即刷新并重连">重连</button>
+        <button id="kraken-expand" type="button" class="kd-btn" aria-pressed="false">全屏展开</button>
+        <button id="kraken-close" type="button" class="kd-btn kd-close" aria-label="关闭 Kraken 面板 (Esc)">×</button>
+      </div>
+    </header>
+
+    <div class="kd-ticker-bar">
+      <div class="kd-main-px">
+        <strong id="kd-price">—</strong>
+        <span id="kd-change" class="kd-change">等待报价…</span>
+      </div>
+      <dl class="kd-metrics">
+        <div><dt>24h 最高</dt><dd id="kd-high">—</dd></div>
+        <div><dt>24h 最低</dt><dd id="kd-low">—</dd></div>
+        <div><dt>24h 成交量</dt><dd id="kd-vol">—</dd></div>
+        <div><dt>24h VWAP</dt><dd id="kd-vwap">—</dd></div>
+        <div><dt>盘口点差</dt><dd id="kd-spread-top">—</dd></div>
+      </dl>
+    </div>
+
+    <div class="kd-grid">
+      <section class="kd-chart-card" aria-label="K 线与成交量">
+        <div class="kd-card-bar">
+          <div id="kraken-intervals" class="kd-intervals" role="group" aria-label="K 线周期"></div>
+          <div id="kd-ohlc" class="kd-ohlc"></div>
+          <button id="kd-snap" type="button" class="kd-snap" hidden>回到最新</button>
+        </div>
+        <div class="kd-chart-wrap">
+          <canvas id="kd-chart" aria-label="Kraken K 线图"></canvas>
+        </div>
+      </section>
+
+      <section class="kd-book-card" aria-label="实时深度盘口">
+        <header class="kd-subhead">
+          <h3>实时深度盘口 (L2)</h3>
+          <div class="kd-imb-labels"><span id="kd-imb-bid" class="is-up">买盘 50%</span><span id="kd-imb-ask" class="is-down">卖盘 50%</span></div>
+        </header>
+        <div class="kd-imb-bar" aria-hidden="true"><i id="kd-imb-fill" style="width:50%"></i></div>
+        <div class="kd-ob-cols"><span>价格 (USD)</span><span>数量</span><span>累计</span></div>
+        <div id="kd-asks" class="kd-ob-list"></div>
+        <div id="kd-book-spread" class="kd-book-spread">等待盘口深度…</div>
+        <div id="kd-bids" class="kd-ob-list"></div>
+      </section>
+
+      <section class="kd-trades-card" aria-label="实时逐笔成交">
+        <header class="kd-subhead">
+          <h3>逐笔成交</h3>
+          <span id="kd-taker-text" class="kd-taker-text">主动买 50% · 主动卖 50%</span>
+        </header>
+        <div class="kd-imb-bar is-thin" aria-hidden="true"><i id="kd-taker-fill" style="width:50%"></i></div>
+        <div class="kd-ob-cols"><span>成交价</span><span>数量</span><span>时间</span></div>
+        <ol id="kd-trades" class="kd-trade-list"></ol>
+      </section>
+    </div>
+
+    <footer class="kd-bridge">
+      <span class="kd-bridge-tag">Kraken 实时盘面摘要</span>
+      <div id="kd-bridge-clues" class="kd-bridge-clues">正在汇总 Kraken 盘口与量价动向…</div>
+      <span class="kd-bridge-note">快捷键 K 展开/收起 · 滚轮缩放 K 线 · 拖拽平移</span>
+    </footer>
+  </section>
+
+  <div id="show" class="show" hidden></div>
+  <p class="visually-hidden" id="show-live" aria-live="polite"></p>
+  <p class="visually-hidden" id="ui-live" aria-live="polite"></p>
   <noscript>请启用 JavaScript 以运行本地棋盘。</noscript>
   <!-- SCRIPTS -->
 </body>

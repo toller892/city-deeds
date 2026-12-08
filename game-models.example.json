@@ -1,23 +1,22 @@
 {
-  "human": {
-    "protocol": "openai",
-    "label": "青港商会",
-    "base_url": "",
-    "model": "",
-    "api_key": ""
-  },
-  "dwarf": {
-    "protocol": "openai",
-    "label": "金谷商会",
-    "base_url": "",
-    "model": "",
-    "api_key": ""
-  },
-  "elf": {
-    "protocol": "openai",
-    "label": "紫桥商会",
-    "base_url": "",
-    "model": "",
-    "api_key": ""
-  }
+  "human": {"protocol": "openai", "label": "南风船行", "base_url": "", "model": "", "api_key": ""},
+  "dwarf": {"protocol": "openai", "label": "五脚基商社", "base_url": "", "model": "", "api_key": ""},
+  "elf": {"protocol": "openai", "label": "蓝蜡布坊", "base_url": "", "model": "", "api_key": ""},
+  "seat4": {"protocol": "openai", "label": "犀鸟货栈", "base_url": "", "model": "", "api_key": ""},
+  "seat5": {"protocol": "openai", "label": "晨市食铺", "base_url": "", "model": "", "api_key": ""},
+  "seat6": {"protocol": "openai", "label": "红树联运", "base_url": "", "model": "", "api_key": ""},
+  "seat7": {"protocol": "openai", "label": "锡埠矿务", "base_url": "", "model": "", "api_key": ""},
+  "seat8": {"protocol": "openai", "label": "娘惹糕坊", "base_url": "", "model": "", "api_key": ""},
+  "seat9": {"protocol": "openai", "label": "金线织户", "base_url": "", "model": "", "api_key": ""},
+  "seat10": {"protocol": "openai", "label": "古晋胡椒行", "base_url": "", "model": "", "api_key": ""},
+  "seat11": {"protocol": "openai", "label": "甘榜藤器社", "base_url": "", "model": "", "api_key": ""},
+  "seat12": {"protocol": "openai", "label": "槟城白咖啡", "base_url": "", "model": "", "api_key": ""},
+  "seat13": {"protocol": "openai", "label": "哥打峇鲁蜡染社", "base_url": "", "model": "", "api_key": ""},
+  "seat14": {"protocol": "openai", "label": "马六甲船坞", "base_url": "", "model": "", "api_key": ""},
+  "seat15": {"protocol": "openai", "label": "亚庇海产", "base_url": "", "model": "", "api_key": ""},
+  "seat16": {"protocol": "openai", "label": "彭亨河运", "base_url": "", "model": "", "api_key": ""},
+  "seat17": {"protocol": "openai", "label": "金马仑茶行", "base_url": "", "model": "", "api_key": ""},
+  "seat18": {"protocol": "openai", "label": "柔佛菠萝园", "base_url": "", "model": "", "api_key": ""},
+  "seat19": {"protocol": "openai", "label": "吉打米仓", "base_url": "", "model": "", "api_key": ""},
+  "seat20": {"protocol": "openai", "label": "关丹渔港", "base_url": "", "model": "", "api_key": ""}
 }

@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const { CityGame, CityView } = globalThis;
+  const { CityGame, CityView, CityWorld } = globalThis;
   const localChoices = [
     { value: 'steady', label: '本地 · 稳健经营' },
     { value: 'expand', label: '本地 · 优先扩张' },
@@ -16,19 +16,27 @@
     { value: 'claude-opus', provider: 'claude', model: 'opus', label: 'Claude Code · Opus' },
     { value: 'claude-haiku', provider: 'claude', model: 'haiku', label: 'Claude Code · Haiku' },
   ];
-  const defaults = { human: 'steady', dwarf: 'expand', elf: 'cash' };
+  const defaults = Object.fromEntries(CityWorld.participants.map(({ id }, index) =>
+    [id, localChoices[index % localChoices.length].value]));
+  const params = new URLSearchParams(location.search);
+  const startSeed = /^\d{1,9}$/.test(params.get('seed') || '') ? Number(params.get('seed')) : 4026;
+  const startPlayers = Number(params.get('players'));
+  const maxSeats = CityWorld.participants.length;
+  const defaultSeats = Math.min(12, maxSeats);
   let settings = { ...defaults };
   let online = { connected: false, count: 0 };
   let providers = {};
   let slots = {};
-  let game = CityGame.create(4026);
+  let playerCount = Number.isInteger(startPlayers) && startPlayers >= 2 && startPlayers <= maxSeats ? startPlayers : defaultSeats;
+  let game = CityGame.create(startSeed, playerCount);
   let logs = [];
   let eventCursor = 0;
   let interruption = new AbortController();
   let running = false;
   let busy = false;
-  let speed = 1;
+  let speed = [1, 2, 4, 8].includes(Number(params.get('speed'))) ? Number(params.get('speed')) : 1;
   let timer;
+  let scheduleToken = 0;
 
   function choiceList(id) {
     const account = slots[id];
@@ -45,7 +53,7 @@
 
   function draw() {
     view.render({
-      game, settings, speed, running, busy, online, logs,
+      game, playerCount, settings, speed, running, busy, online, logs,
       commanders: Object.fromEntries(game.players.map(player => [player.id, choiceList(player.id)])),
     });
   }
@@ -54,11 +62,16 @@
     logs.push({ ...event, sequence: logs.length + 1 });
   }
 
-  function collectEvents() {
+  // Copy new engine events into the log and hand them to the view exactly once.
+  function collectEvents(options = {}) {
+    const fresh = [];
     while (eventCursor < game.events.length) {
       append(game.events[eventCursor]);
+      fresh.push(logs[logs.length - 1]);
       eventCursor += 1;
     }
+    if (fresh.length || options.reset) view.events(fresh, game, { speed, ...options });
+    return fresh;
   }
 
   function audit(type, pending, text, data) {
@@ -76,19 +89,47 @@
     return cliChoices.find(choice => choice.value === settings[id] && providers[choice.provider]);
   }
 
+  const districtOf = (tile, index) => CityView.districtOf(tile, index, game.tiles.length);
+  const heldCargo = cargo => Object.fromEntries(Object.entries(cargo).filter(([, count]) => count > 0));
+
+  // A compact table for the model: full detail for the deciding seat and the landed
+  // district, one short row per rival. With 20 seats and 64 tiles it stays near 3 KB,
+  // well under the bridge's 32 KB request limit.
   function snapshot(pending) {
+    const tile = game.tiles[pending.tile];
+    const me = game.players.find(player => player.id === pending.player);
+    const district = districtOf(tile, pending.tile);
+    const status = CityGame.orderStatus(game, me.id);
+    const neighbours = game.tiles.flatMap((item, index) => item.type === 'property' && districtOf(item, index) === district
+      ? [[index, item.owner || null, item.level || 0, item.price]] : []);
+    const mine = game.tiles.flatMap((item, index) => item.owner === me.id ? [[index, item.level, districtOf(item, index)]] : []);
+    const ownedCount = new Map();
+    for (const item of game.tiles) if (item.owner) ownedCount.set(item.owner, (ownedCount.get(item.owner) || 0) + 1);
     return {
       round: game.round,
       maxRounds: game.maxRounds,
-      pending: { id: pending.id, kind: pending.kind, cost: pending.cost, choices: pending.choices },
-      landed: game.tiles[pending.tile],
-      players: game.players.map(player => ({
-        id: player.id, cash: player.cash, netWorth: CityGame.netWorth(game, player.id),
-        position: player.position, bankrupt: player.bankrupt,
-      })),
-      properties: game.tiles.flatMap((tile, index) => tile.type === 'property' && tile.owner
-        ? [{ index, owner: tile.owner, level: tile.level, group: tile.group, rent: tile.rent }]
-        : []),
+      seats: game.players.length,
+      pending: { id: pending.id, player: pending.player, kind: pending.kind, cost: pending.cost, choices: pending.choices },
+      landed: {
+        index: pending.tile, name: tile.name, district, districtName: CityView.districtName(district),
+        price: tile.price, level: tile.level, rent: tile.rent, currentRent: CityGame.rentFor(game, tile),
+        upgradeCost: tile.upgradeCost, good: tile.good, owner: tile.owner || null,
+      },
+      districtTiles: { columns: ['index', 'owner', 'level', 'price'], rows: neighbours },
+      weather: { kind: game.weather.kind, until: game.weather.until },
+      me: {
+        id: me.id, cash: me.cash, netWorth: CityGame.netWorth(game, me.id), position: me.position,
+        deliveries: me.deliveries, cargo: heldCargo(me.cargo),
+        order: me.order ? { title: me.order.title, needs: me.order.needs, reward: me.order.reward, due: me.order.due, ready: Boolean(status?.ready) } : null,
+        properties: { columns: ['index', 'level', 'district'], rows: mine },
+      },
+      rivals: {
+        columns: ['id', 'cash', 'netWorth', 'position', 'properties', 'bankrupt'],
+        rows: game.players.filter(player => player.id !== me.id).map(player => [
+          player.id, player.cash, player.bankrupt ? 0 : CityGame.netWorth(game, player.id), player.position,
+          ownedCount.get(player.id) || 0, player.bankrupt ? 1 : 0,
+        ]),
+      },
     };
   }
 
@@ -143,11 +184,14 @@
     }
   }
 
-  function schedule() {
+  // Wait for walking pieces and any timed show before the next automatic turn.
+  async function schedule() {
     clearTimeout(timer);
-    if (running && !busy && game.phase !== 'finished') {
-      timer = setTimeout(() => void step(), 850 / speed);
-    }
+    const token = ++scheduleToken;
+    if (!running || busy || game.phase === 'finished') return;
+    await view.settle();
+    if (token !== scheduleToken || !running || busy || game.phase === 'finished') return;
+    timer = setTimeout(() => void step(), 850 / speed);
   }
 
   async function step() {
@@ -155,18 +199,26 @@
     clearTimeout(timer);
     busy = true;
     const { signal } = interruption;
+    let turnEvents = [];
     try {
       if (game.phase === 'roll') CityGame.roll(game);
-      collectEvents();
+      turnEvents = collectEvents();
       draw();
       if (game.phase === 'decision') await resolveDecision(signal);
     } finally {
       if (!signal.aborted) {
-        collectEvents();
+        turnEvents.push(...collectEvents());
         if (game.phase === 'finished') running = false;
-        busy = false;
         draw();
-        schedule();
+        try {
+          await view.present(turnEvents, game, signal);
+        } finally {
+          if (!signal.aborted) {
+            busy = false;
+            draw();
+            void schedule();
+          }
+        }
       }
     }
   }
@@ -174,32 +226,62 @@
   function start() {
     if (game.phase === 'finished') return;
     running = !running;
+    if (!running) {
+      scheduleToken += 1;
+      clearTimeout(timer);
+    }
     draw();
-    schedule();
+    void schedule();
   }
 
-  function reset() {
+  function openGame(seed) {
     interruption.abort();
     interruption = new AbortController();
     clearTimeout(timer);
+    scheduleToken += 1;
     running = false;
     busy = false;
-    game = CityGame.create(Number(game.seed) + 1);
+    game = CityGame.create(seed, playerCount);
     logs = [];
     eventCursor = 0;
-    collectEvents();
+    collectEvents({ reset: true });
     draw();
+  }
+
+  // Advance quietly with local strategies, e.g. to land just before a reproducible event.
+  function fastForward(turns) {
+    const strategies = new Set(localChoices.map(choice => choice.value));
+    while (game.phase !== 'finished' && game.turn < turns) {
+      if (game.phase === 'roll') CityGame.roll(game);
+      else {
+        const local = CityGame.localDecision(game, strategies.has(settings[game.pending.player]) ? settings[game.pending.player] : defaults[game.pending.player]);
+        CityGame.applyDecision(game, local.action, { source: 'local', reason: local.reason });
+      }
+    }
+    collectEvents({ reset: true, silent: true });
+    draw();
+  }
+
+  function reset() {
+    openGame(Number(game.seed) + 1);
+  }
+
+  function setPlayerCount(value) {
+    if (!Number.isInteger(value) || value < 2 || value > maxSeats) return;
+    if (value === playerCount || game.turn > 0 || running || busy) return;
+    playerCount = value;
+    openGame(game.seed);
   }
 
   function setSpeed(value) {
     if (![1, 2, 4, 8].includes(value)) return;
     speed = value;
     draw();
-    schedule();
+    void schedule();
   }
 
   function setCommander(id, value) {
-    if (!Object.hasOwn(settings, id) || game.turn > 0 || running || busy) return;
+    if (!game.players.some(player => player.id === id) || game.turn > 0 || running || busy) return;
     if (!choiceList(id).some(choice => choice.value === value && !choice.disabled)) return;
     settings = { ...settings, [id]: value };
     draw();
@@ -207,27 +289,41 @@
 
   function exportLog() {
     collectEvents();
+    const count = type => logs.filter(log => log.type === type).length;
     const report = {
-      formatVersion: 1,
-      game: '城契 · 三方商会',
+      formatVersion: 3,
+      exportedAt: new Date().toISOString(),
+      game: CityWorld.title,
       seed: game.seed,
+      playerCount,
       round: game.round,
       turn: game.turn,
       phase: game.phase,
       winner: game.winner,
-      settings,
+      settings: Object.fromEntries(game.players.map(({ id }) => [id, settings[id]])),
       models: Object.fromEntries(game.players.map(player => {
         const model = commander(player.id);
         return [player.id, model?.modelId || model?.model || null];
       })),
-      players: game.players.map(player => ({ ...player, netWorth: CityGame.netWorth(game, player.id) })),
+      // Whether any online model really answered during this game.
+      modelUsage: {
+        bridgeOnline: online.connected,
+        requests: count('model_request'), received: count('model_received'), accepted: count('model_accepted'),
+        rejected: count('model_rejected'), fallback: count('fallback'),
+      },
+      districts: Array.from({ length: Math.max(1, CityWorld.districts?.length || 1) }, (_, index) => CityView.districtName(index)),
+      standings: [...game.players].sort((a, b) => CityGame.netWorth(game, b.id) - CityGame.netWorth(game, a.id))
+        .map((player, index) => ({ rank: index + 1, id: player.id, name: player.name, netWorth: CityGame.netWorth(game, player.id), bankrupt: player.bankrupt })),
+      players: game.players.map(player => ({ ...player, netWorth: CityGame.netWorth(game, player.id), orderStatus: CityGame.orderStatus(game, player.id) })),
+      weather: game.weather,
+      rules: CityGame.rules,
       tiles: game.tiles,
       events: logs,
     };
     const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = `城契-战报-${game.seed}.json`;
+    link.download = `${CityWorld.title}-战报-${game.seed}.json`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -248,8 +344,25 @@
     }
   }
 
-  const view = CityView.mount({ start, step, reset, exportLog, setCommander, setSpeed });
-  collectEvents();
+  const view = CityView.mount({ start, step, reset, exportLog, setCommander, setSpeed, setPlayerCount });
+  collectEvents({ reset: true });
   draw();
+  const skipTurns = Number(params.get('turns'));
+  if (Number.isInteger(skipTurns) && skipTurns > 0) fastForward(Math.min(skipTurns, 4000));
+  if (params.get('autoplay') === '1') start();
   void discover();
+
+  // Read-only hooks for the self-test page and browser console checks.
+  globalThis.CityApp = {
+    get game() { return game; },
+    get logs() { return logs; },
+    get running() { return running; },
+    get busy() { return busy; },
+    get speed() { return speed; },
+    get showing() { return view.showing; },
+    get showHistory() { return view.showHistory; },
+    get view() { return view; },
+    snapshot: () => (game.pending ? snapshot({ ...game.pending }) : null),
+    report: () => JSON.parse(JSON.stringify({ seed: game.seed, events: logs, players: game.players })),
+  };
 })();

@@ -1,4 +1,4 @@
-"""Serve 城契 on loopback and relay property decisions to configured providers."""
+"""Serve 季风商路 on loopback and relay property decisions to configured providers."""
 
 import argparse
 from http import HTTPStatus
@@ -16,12 +16,15 @@ import sys
 import tempfile
 import threading
 import time
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import provider_api
 
 
 INDEX = Path(__file__).resolve().with_name("index.html")
+# Loose assets the page may reference when it is not fully inlined; nothing else is served.
+ASSETS = {"/straits-panorama.jpg": ("straits-panorama.jpg", "image/jpeg")}
 LOOPBACK = "127.0.0.1"
 CLI_PROVIDERS = ("codex", "claude")
 PROVIDERS = (*CLI_PROVIDERS, "api")
@@ -31,10 +34,14 @@ MODELS = {
     "codex": ("default", "gpt-6.2-sol", "gpt-6.2-astra"),
     "claude": ("default", "sonnet", "opus", "haiku"),
 }
-BODY_LIMIT = 32 * 1024
+# A 20-seat snapshot with 64 tiles stays well below this; the prompt itself is summarized.
+BODY_LIMIT = 128 * 1024
 OUTPUT_LIMIT = 64 * 1024
 PROCESS_TIMEOUT = 50
-PROVIDER_SLOTS = threading.BoundedSemaphore(len(FACTIONS))
+# Each seat runs its own provider independently, but only one decision per seat at a time,
+# and a bounded number of model processes overall.
+PROVIDER_SLOTS = threading.BoundedSemaphore(8)
+SEAT_LOCKS = {faction: threading.Lock() for faction in FACTIONS}
 CLAUDE_CONNECTION_SETTINGS = (
     "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
     "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL",
@@ -263,11 +270,11 @@ def configured_model_decision(faction, snapshot, client):
             raise ValueError("invalid adapter response")
         if "error" in result:
             error_status, message = {
-                "not_configured": (503, "该商会还没有完成模型配置。"),
-                "authentication": (401, "服务商拒绝了身份验证，请核对该商会的本机配置。"),
+                "not_configured": (503, "该席位还没有完成模型配置。"),
+                "authentication": (401, "服务商拒绝了身份验证，请核对该席位的本机配置。"),
                 "rate_limited": (429, "服务商当前限流。"),
                 "timeout": (504, "模型服务响应超时。"),
-                "network": (502, "无法连接该商会的模型服务。"),
+                "network": (502, "无法连接该席位的模型服务。"),
                 "large_response": (502, "模型回复过长。"),
                 "invalid_order": (422, "模型回复未包含当前允许的经营决定。"),
             }.get(result["error"], (502, "模型服务未返回可用结果。"))
@@ -315,11 +322,20 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         try:
             self.check_host()
-            if self.path == "/api/health":
+            # Query strings such as /?seed=7&players=20 are read by the page itself.
+            path = urlsplit(self.path).path
+            if path == "/api/health":
                 self.send_json(HTTPStatus.OK, {"providers": {
                     provider: cli_path(provider) is not None for provider in CLI_PROVIDERS
                 }, "slots": provider_api.public_slots()})
-            elif self.path in ("/", "/index.html"):
+            elif path in ASSETS:
+                name, content_type = ASSETS[path]
+                try:
+                    asset = INDEX.with_name(name).read_bytes()
+                except OSError:
+                    raise BridgeError(HTTPStatus.NOT_FOUND, "未找到此地址。") from None
+                self.send_body(HTTPStatus.OK, content_type, asset)
+            elif path in ("/", "/index.html"):
                 try:
                     page = INDEX.read_bytes()
                 except OSError:
@@ -368,7 +384,7 @@ class Handler(BaseHTTPRequestHandler):
         if model not in MODELS[data["provider"]]:
             raise BridgeError(HTTPStatus.BAD_REQUEST, "模型名称无效。")
         if data["faction"] not in FACTIONS:
-            raise BridgeError(HTTPStatus.BAD_REQUEST, "商会无效。")
+            raise BridgeError(HTTPStatus.BAD_REQUEST, "席位无效。")
         return data["provider"], model, data["faction"], data["snapshot"]
 
     def do_POST(self):
@@ -376,21 +392,28 @@ class Handler(BaseHTTPRequestHandler):
             host = self.check_host()
             if self.headers.get_all("Origin", []) != [f"http://{host}"]:
                 raise BridgeError(HTTPStatus.FORBIDDEN, "模型请求必须来自同一个本地游戏页面。")
-            if self.path != "/api/decision":
+            if urlsplit(self.path).path != "/api/decision":
                 raise BridgeError(HTTPStatus.NOT_FOUND, "未找到此地址。")
             provider, model, faction, snapshot = self.read_decision_request()
             executable = cli_path(provider) if provider in CLI_PROVIDERS else None
             if provider in CLI_PROVIDERS and not executable:
                 raise BridgeError(HTTPStatus.SERVICE_UNAVAILABLE, "在本机未找到对应的模型 CLI。")
-            if not PROVIDER_SLOTS.acquire(timeout=1.5):
-                raise BridgeError(HTTPStatus.SERVICE_UNAVAILABLE, "模型桥接正忙，请稍后重试。")
+            seat = SEAT_LOCKS[faction]
+            if not seat.acquire(blocking=False):
+                raise BridgeError(HTTPStatus.CONFLICT, "该席位已有一个决定在进行。")
             try:
-                if provider == "api":
-                    decision = configured_model_decision(faction, snapshot, self.connection)
-                else:
-                    decision = model_decision(executable, provider, model, faction, snapshot, self.connection)
+                if not PROVIDER_SLOTS.acquire(timeout=1.5):
+                    raise BridgeError(HTTPStatus.SERVICE_UNAVAILABLE, "模型桥接正忙，请稍后重试。")
+                try:
+                    if provider == "api":
+                        decision = configured_model_decision(faction, snapshot, self.connection)
+                    else:
+                        decision = model_decision(executable, provider, model, faction, snapshot, self.connection)
+                finally:
+                    PROVIDER_SLOTS.release()
             finally:
-                PROVIDER_SLOTS.release()
+                seat.release()
+            decision["faction"] = faction
             decision["requestId"] = uuid4().hex[:12]
             self.send_json(HTTPStatus.OK, decision)
         except (ClientDisconnected, BrokenPipeError, ConnectionResetError):
@@ -413,7 +436,7 @@ def main():
     except OSError:
         parser.exit(1, "无法启动本地服务，请检查端口是否已占用。\n")
     with server:
-        print(f"城契已启动：http://{LOOPBACK}:{server.server_port}/", flush=True)
+        print(f"季风商路已启动：http://{LOOPBACK}:{server.server_port}/", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:

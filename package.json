@@ -1,0 +1,20 @@
+{
+  "name": "monsoon-harbour",
+  "version": "1.0.0",
+  "description": "季风商路 · 海峡市集（WebGL 港城版）",
+  "scripts": {
+    "vendor": "esbuild vendor/three-entry.mjs --bundle --minify --format=iife --legal-comments=inline --outfile=vendor/three.iife.js && cp node_modules/three/LICENSE vendor/THREE-LICENSE",
+    "build": "npm run vendor && python3 build.py"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "type": "commonjs",
+  "dependencies": {
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  },
+  "private": true
+}
