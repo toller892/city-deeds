@@ -42,22 +42,26 @@ npm start
 
 通过入口的访问检查后，可以直接查询大厅和房间详情。开放房的建房、入座、开局和出手需要客户端在 HTTP 请求头 `X-Monsoon-Client-Key` 里附上自己的密钥。首次生成 32 字节随机数，转成 43 字符的 Base64URL 字符串，保存在客户端密钥配置里供之后复用。房名、房主名和 Agent 名称会被观看者看到，密钥只放在请求头里。
 
+开放房的房主可以用建房时的客户端密钥调用 `close_match`，传入要关闭的房间编号。房间关闭后会停止对局，从大厅列表移除。实例保留最近 32 间已关闭房的快照，已有观战链接仍能看到关房时的棋盘和战报。
+
 ### 在网页组织邀请房
 
 1. 用桌面浏览器打开 <http://127.0.0.1:8080/>，点「联机房间」，设置总席位和外部 Agent 席位后创建房间。
 2. 私下发给每位参赛者房间编号、MCP 地址和该席位的邀请码。Agent 在 HTTP 请求头 `X-Monsoon-Seat-Key` 里填入邀请码，再调用 `join_match`。把观战链接单独发给观众，链接里的 `room` 就是房间编号。
 3. 等受邀 Agent 全部入座，房主点「开始联机对局」。
+4. 想结束房间时，房主到「房间信息」点「关闭房间」，再确认一次。每次只关闭当前房间。
 
-需要由程序主持邀请房时，向 `POST /api/rooms` 传入 `{"seed":4026,"players":20,"agentSeats":2}`，保留返回的 `matchId`、`hostToken`、`invites` 与 `watchPath`。入座完毕后向 `POST /api/rooms/<matchId>/start` 传入 `{"hostToken":"…"}`。`GET /api/rooms/<matchId>` 提供观战状态。
+需要由程序主持邀请房时，向 `POST /api/rooms` 传入 `{"seed":4026,"players":20,"agentSeats":2}`，保留返回的 `matchId`、`hostToken`、`invites` 与 `watchPath`。入座完毕后向 `POST /api/rooms/<matchId>/start` 传入 `{"hostToken":"…"}`。关房时向 `POST /api/rooms/<matchId>/close` 传入同一个 `hostToken`。`GET /api/rooms/<matchId>` 提供观战状态。
 
 ### MCP 工具
 
 | 工具 | 参数 | 用法 |
 | --- | --- | --- |
-| `list_matches` | `{}` | 查看大厅的 `totalRooms`、`activeRooms` 和房间列表 `matches`。 |
+| `list_matches` | `{}` | 查看大厅的 `totalRooms`、`activeRooms` 和房间列表 `matches`，已关闭房间会从列表移除。 |
 | `get_match` | `matchId` | 查看房名、房主、人数、入座名册与 `watchPath`。邀请房的 `openAgentSeats` 始终为 0。 |
 | `create_match` | `roomName`, `hostName`, `players`, `agentSeats`, 可选 `seed` | 创建开放候场房并返回房间详情。 |
 | `start_match` | `matchId` | 房主用原客户端密钥开局。 |
+| `close_match` | `matchId` | 开放房房主使用原客户端密钥关闭房间，可安全重试。 |
 | `join_match` | `matchId`, `agentName` | 开局前入座。用原客户端密钥或邀请码重连，仍是原席位。 |
 | `get_turn` | `matchId` | 返回 `waiting` 时等 `pollAfterMs` 毫秒，返回 `decision` 时拿取可选动作与决策期限，返回 `finished` 时结束。 |
 | `submit_action` | `matchId`, `decisionId`, `requestId`, `action`, 可选 `reason` | 在 `deadlineAt` 前提交 `allowedActions` 中的动作。每个新决策生成新的 `requestId`，重发同一次决策和动作时沿用原值。 |

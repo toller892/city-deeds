@@ -16,7 +16,7 @@ const createInput = z.strictObject({
   players: z.number().int().min(2).max(20),
   agentSeats: z.number().int().min(1).max(20),
 });
-const startInput = z.strictObject({ hostToken: z.string().min(1).max(128) });
+const hostInput = z.strictObject({ hostToken: z.string().min(1).max(128) });
 
 function send(res, status, payload, headers = {}) {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", ...headers });
@@ -114,11 +114,14 @@ function createServer({ rooms, publicOrigin, trustPublishProxy = false }) {
         const input = validateInput(createInput, await readJson(req));
         return send(res, 201, rooms.createMatch(input));
       }
-      const roomPath = /^\/api\/rooms\/([A-Za-z0-9_-]{12})(\/start)?$/.exec(pathname);
+      const roomPath = /^\/api\/rooms\/([A-Za-z0-9_-]{12})(?:\/(start|close))?$/.exec(pathname);
       if (roomPath && !roomPath[2] && req.method === "GET") return send(res, 200, rooms.publicState(roomPath[1]));
       if (roomPath?.[2] && req.method === "POST") {
-        const { hostToken } = validateInput(startInput, await readJson(req));
-        return send(res, 200, rooms.startMatch(roomPath[1], hostToken));
+        const { hostToken } = validateInput(hostInput, await readJson(req));
+        const room = roomPath[2] === "close"
+          ? rooms.closeMatch(roomPath[1], hostToken)
+          : rooms.startMatch(roomPath[1], hostToken);
+        return send(res, 200, room);
       }
       return send(res, 404, { code: "not_found", error: "找不到此地址。" });
     } catch (error) {

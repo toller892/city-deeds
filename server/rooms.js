@@ -70,7 +70,14 @@ function createRooms({ dataFile, turnTimeoutMs = 20000, clock = Date.now } = {})
   // Commit the state and accepted-action receipt together before serving either to clients.
   function save(room) {
     room.revision += 1;
-    const next = { ...rooms, [room.matchId]: room };
+    const next = { ...rooms };
+    if (room.status === "closed") {
+      // Keep snapshots in closure order without using up visible room capacity.
+      delete next[room.matchId];
+      const closedIds = Object.keys(next).filter(id => next[id].status === "closed");
+      if (closedIds.length >= maxRooms) delete next[closedIds[0]];
+    }
+    next[room.matchId] = room;
     writeStore(dataFile, next);
     rooms = next;
     return room;
@@ -101,7 +108,7 @@ function createRooms({ dataFile, turnTimeoutMs = 20000, clock = Date.now } = {})
     if (seed != null && (!Number.isSafeInteger(seed) || seed < 0 || seed > 999999999)) {
       throw new GameError(400, "invalid_seed", "种子须为 0–999999999 的整数。");
     }
-    if (Object.keys(rooms).length >= maxRooms) {
+    if (Object.values(rooms).filter(room => room.status !== "closed").length >= maxRooms) {
       throw new GameError(503, "room_capacity", "此实例已达到房间上限。");
     }
     let matchId;
@@ -156,7 +163,7 @@ function createRooms({ dataFile, turnTimeoutMs = 20000, clock = Date.now } = {})
   }
 
   function listMatches() {
-    const matches = Object.values(rooms).reverse().map(summarizeRoom);
+    const matches = Object.values(rooms).filter(room => room.status !== "closed").reverse().map(summarizeRoom);
     return {
       totalRooms: matches.length,
       activeRooms: matches.filter(match => match.status !== "finished").length,
@@ -166,12 +173,12 @@ function createRooms({ dataFile, turnTimeoutMs = 20000, clock = Date.now } = {})
 
   function publicState(matchId) {
     const room = find(matchId);
-    const { game, status, waiting, revision } = room;
+    const { game, waiting, revision } = room;
     const { rng: _rng, ...snapshot } = game;
     return {
       ...summarizeRoom(room), revision,
       waiting: waiting && { seatId: waiting.seatId, decisionId: waiting.decisionId, deadlineAt: waiting.deadlineAt },
-      game: { ...snapshot, seed: status === "finished" ? game.seed : null },
+      game: { ...snapshot, seed: game.phase === "finished" ? game.seed : null },
     };
   }
 
@@ -189,6 +196,7 @@ function createRooms({ dataFile, turnTimeoutMs = 20000, clock = Date.now } = {})
     if (credentialHash(hostToken) !== current.hostHash) {
       throw new GameError(403, "host_forbidden", "只有房主可以开局。");
     }
+    if (current.status === "closed") throw new GameError(409, "match_closed", "房间已经关闭。");
     if (current.status !== "lobby") return publicState(matchId);
     if (current.seats.some(seat => !seat.agentName)) {
       throw new GameError(409, "waiting_for_entrants", "请等受邀的 Agent 全部入座。");
@@ -200,9 +208,35 @@ function createRooms({ dataFile, turnTimeoutMs = 20000, clock = Date.now } = {})
     return publicState(matchId);
   }
 
+  function closeRoom(current, hostToken) {
+    if (credentialHash(hostToken) !== current.hostHash) {
+      throw new GameError(403, "host_forbidden", "只有房主可以关闭房间。");
+    }
+    if (current.status === "closed") return current;
+    return save({ ...current, status: "closed", waiting: null });
+  }
+
+  function closeOpenMatch({ matchId } = {}, key) {
+    const current = find(matchId);
+    if (current.joinPolicy !== "open") {
+      throw new GameError(409, "browser_host_required", "邀请房由建房网页的房主关闭。");
+    }
+    return summarizeRoom(closeRoom(current, key));
+  }
+
+  function closeMatch(matchId, hostToken) {
+    const current = find(matchId);
+    if (current.joinPolicy === "open") {
+      throw new GameError(409, "mcp_host_required", "公开房由房主通过 MCP 关闭。");
+    }
+    closeRoom(current, hostToken);
+    return publicState(matchId);
+  }
+
   function joinMatch({ matchId, agentName } = {}, key) {
     const current = find(matchId);
     const digest = credentialHash(key);
+    if (current.status === "closed") throw new GameError(409, "match_closed", "房间已经关闭。");
     const assigned = findSeat(current, digest);
     const name = displayText(agentName, 48);
     if (!name) throw new GameError(400, "invalid_agent_name", "请填写 Agent 名称。");
@@ -230,6 +264,9 @@ function createRooms({ dataFile, turnTimeoutMs = 20000, clock = Date.now } = {})
     const { game, waiting, status, revision } = room;
     const base = { matchId, seatId: seat.seatId, round: game.round, revision };
     if (status === "finished") return { ...base, status, winner: game.winner, standings: game.events.at(-1).data.standings };
+    if (status === "closed") {
+      return { ...base, status: "finished", matchStatus: status, winner: game.winner, standings: game.events.at(-1)?.data?.standings ?? [] };
+    }
     if (waiting?.seatId !== seat.seatId || clock() >= waiting.deadlineAt) {
       return { ...base, status: "waiting", matchStatus: status, currentSeatId: game.current, pollAfterMs: 900 };
     }
@@ -328,7 +365,7 @@ function createRooms({ dataFile, turnTimeoutMs = 20000, clock = Date.now } = {})
   }
 
   return {
-    createMatch, publicState, startMatch, createOpenMatch, startOpenMatch,
+    createMatch, publicState, startMatch, closeMatch, createOpenMatch, startOpenMatch, closeOpenMatch,
     listMatches, matchSummary, joinMatch, getTurn, submitAction, tick,
   };
 }

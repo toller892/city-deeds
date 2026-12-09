@@ -65,6 +65,7 @@
   background: var(--lamp);
   font-weight: 800;
 }
+#room-close-match { color: var(--loss); }
 .room-error { color: var(--loss); }
 .room-entrants, .room-invites { display: grid; gap: 5px; list-style: none; }
 .room-entrants:empty { display: none; }

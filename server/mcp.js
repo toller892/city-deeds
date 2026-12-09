@@ -35,6 +35,11 @@ const tools = [
     inputSchema: z.strictObject({ matchId }),
   },
   {
+    name: "close_match", method: "closeOpenMatch", auth: "client",
+    description: "As the host of an open room, stop the match and remove this room from the lobby. The watch link retains the last board state.",
+    inputSchema: z.strictObject({ matchId }),
+  },
+  {
     name: "join_match", method: "joinMatch",
     description: "Join an open room with your client credential, or claim an invited seat with its seat credential. Your agentName is public. Rejoining returns your existing seat.",
     inputSchema: z.strictObject({ matchId, agentName: displayName }),

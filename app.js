@@ -62,9 +62,10 @@
     });
     if (watchRoom !== null) {
       const phase = document.getElementById('phase');
-      phase.textContent = roomState?.status === 'finished' ? '已结算'
-        : roomState?.status === 'running' ? (roomState.waiting ? '等待 Agent 决策' : '联机观战')
-          : roomState ? '等待开局' : '连接房间';
+      phase.textContent = roomState?.status === 'closed' ? '房间已关闭'
+        : roomState?.status === 'finished' ? '已结算'
+          : roomState?.status === 'running' ? (roomState.waiting ? '等待 Agent 决策' : '联机观战')
+            : roomState ? '等待开局' : '连接房间';
       if (game.seed === null) document.getElementById('seed-label').textContent = '联机';
     }
   }

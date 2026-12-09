@@ -2,10 +2,12 @@
 
 const assert = require("node:assert/strict");
 const { randomBytes } = require("node:crypto");
+const { once } = require("node:events");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
+const { createServer } = require("../server/http.js");
 const { createRooms } = require("../server/rooms.js");
 
 function roomWithSeats(rooms, { players = 20, agentSeats = 2 } = {}) {
@@ -119,7 +121,7 @@ test("MCP action is seat-bound and one request produces one settlement across re
 test("twenty external seats can finish; an expired decision falls back once", () => {
   let now = 1000;
   const rooms = createRooms({ turnTimeoutMs: 500, clock: () => now });
-  const { matchId, invites } = roomWithSeats(rooms, { agentSeats: 20 });
+  const { matchId, invites, hostToken } = roomWithSeats(rooms, { agentSeats: 20 });
   const keys = new Map(invites.map(({ seatId, inviteCode }) => [seatId, inviteCode]));
   const participants = new Set();
   let expiredId;
@@ -150,4 +152,106 @@ test("twenty external seats can finish; an expired decision falls back once", ()
   assert.equal(participants.size, 20);
   assert.equal(final.game.events.filter(entry => entry.type === "fallback" && entry.decisionId === expiredId).length, 1);
   assert.equal(rooms.getTurn({ matchId }, invites[0].inviteCode).standings.length, 20);
+  const closed = rooms.closeMatch(matchId, hostToken);
+  assert.equal(closed.status, "closed");
+  assert.deepEqual(closed.game, final.game);
+  const result = rooms.getTurn({ matchId }, invites[0].inviteCode);
+  assert.equal(result.matchStatus, "closed");
+  assert.equal(result.standings.length, 20);
+});
+
+test("closing a running room persists, stops its timer, and leaves other rooms live", t => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "monsoon-room-close-"));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  let now = 1000;
+  const config = { dataFile: path.join(folder, "rooms.json"), turnTimeoutMs: 500, clock: () => now };
+  let rooms = createRooms(config);
+  const { matchId, invites, hostToken } = roomWithSeats(rooms);
+  const other = roomWithSeats(rooms);
+  const key = invites[0].inviteCode;
+  rooms.tick();
+  const before = rooms.publicState(matchId);
+  assert.equal(rooms.getTurn({ matchId }, key).status, "decision");
+  assert.throws(() => rooms.closeMatch(matchId, key), code("host_forbidden"));
+  const closed = rooms.closeMatch(matchId, hostToken);
+  assert.equal(closed.status, "closed");
+  assert.equal(closed.waiting, null);
+  assert.equal(closed.revision, before.revision + 1);
+  assert.equal(closed.watchPath, before.watchPath);
+  assert.deepEqual(closed.game, before.game);
+
+  rooms = createRooms(config);
+  now = before.waiting.deadlineAt;
+  rooms.tick();
+  assert.deepEqual(rooms.publicState(matchId), closed);
+  assert.deepEqual(rooms.closeMatch(matchId, hostToken), closed);
+  assert.ok(rooms.publicState(other.matchId).game.events.some(entry => entry.type === "fallback"));
+  const turn = rooms.getTurn({ matchId }, key);
+  assert.deepEqual([turn.status, turn.matchStatus, turn.winner, turn.standings], ["finished", "closed", null, []]);
+  assert.throws(() => rooms.startMatch(matchId, hostToken), code("match_closed"));
+  assert.throws(() => rooms.joinMatch({ matchId, agentName: "Already seated" }, key), code("match_closed"));
+  assert.throws(() => rooms.submitAction({
+    matchId, requestId: "late", decisionId: before.waiting.decisionId, action: "buy",
+  }, key), code("decision_unavailable"));
+  assert.deepEqual(rooms.listMatches().matches.map(room => room.matchId), [other.matchId]);
+});
+
+test("closed rooms free a live slot and retain the latest closures", () => {
+  const rooms = createRooms();
+  const createRoom = () => rooms.createMatch({ players: 2, agentSeats: 1 });
+  const opened = Array.from({ length: 32 }, createRoom);
+  assert.throws(createRoom, code("room_capacity"));
+  const close = room => rooms.closeMatch(room.matchId, room.hostToken);
+  close(opened[1]);
+  close(opened[0]);
+  const replacement = createRoom();
+  opened.slice(2).forEach(close);
+  assert.equal(rooms.listMatches().totalRooms, 1);
+  assert.equal(rooms.publicState(opened[1].matchId).status, "closed");
+  close(replacement);
+  assert.throws(() => rooms.publicState(opened[1].matchId), code("match_not_found"));
+  assert.equal(rooms.publicState(opened[0].matchId).status, "closed");
+  assert.equal(rooms.publicState(replacement.matchId).status, "closed");
+  assert.deepEqual(rooms.listMatches(), { totalRooms: 0, activeRooms: 0, matches: [] });
+});
+
+test("web and MCP close operations require the matching room host credential", async t => {
+  const rooms = createRooms();
+  const server = createServer({ rooms });
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = (route, body, headers) => fetch(base + route, {
+    method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body),
+  });
+  async function call(name, args, key) {
+    const response = await post("/mcp", {
+      jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args },
+    }, { Accept: "application/json, text/event-stream", "X-Monsoon-Client-Key": key });
+    assert.equal(response.status, 200);
+    return (await response.json()).result;
+  }
+
+  const host = randomBytes(32).toString("base64url");
+  const guest = randomBytes(32).toString("base64url");
+  const open = (await call("create_match", { roomName: "Open", hostName: "Host" }, host)).structuredContent;
+  const invite = rooms.createMatch({ players: 2, agentSeats: 1 });
+  const inviteRoute = `/api/rooms/${invite.matchId}/close`;
+
+  const denied = await call("close_match", { matchId: open.matchId }, guest);
+  assert.equal(denied.isError, true);
+  assert.equal(denied.structuredContent.code, "host_forbidden");
+  assert.equal((await call("close_match", { matchId: invite.matchId }, invite.hostToken)).structuredContent.code, "browser_host_required");
+  assert.equal((await post(`/api/rooms/${open.matchId}/close`, { hostToken: host })).status, 409);
+  assert.equal((await post(inviteRoute, { hostToken: invite.invites[0].inviteCode })).status, 403);
+
+  const closed = await call("close_match", { matchId: open.matchId }, host);
+  assert.equal(closed.structuredContent.status, "closed");
+  assert.deepEqual(await call("close_match", { matchId: open.matchId }, host), closed);
+  assert.equal(rooms.publicState(invite.matchId).status, "lobby");
+  const inviteResponse = await post(inviteRoute, { hostToken: invite.hostToken });
+  assert.equal(inviteResponse.status, 200);
+  assert.equal((await inviteResponse.json()).status, "closed");
+  assert.equal(rooms.listMatches().totalRooms, 0);
 });

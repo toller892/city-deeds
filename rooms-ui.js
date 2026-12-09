@@ -2,7 +2,8 @@
   'use strict';
 
   const roomIdPattern = /^[A-Za-z0-9_-]{12}$/;
-  const roomStatuses = new Set(['lobby', 'running', 'finished']);
+  const roomStatuses = new Set(['lobby', 'running', 'finished', 'closed']);
+  const terminalStatuses = new Set(['finished', 'closed']);
   const pollInterval = 850;
   const byId = id => document.getElementById(id);
 
@@ -41,6 +42,7 @@
     const hostPanel = byId('room-host');
     const inviteList = byId('room-invites');
     const start = byId('room-start');
+    const closeMatch = byId('room-close-match');
     const errorNote = byId('room-dialog-error');
     const watch = byId('room-watch');
     const connectionSupported = ['http:', 'https:'].includes(location.protocol);
@@ -55,12 +57,14 @@
     let polling = false;
     let creating = false;
     let starting = false;
+    let closing = false;
     let entrantsKey = '';
     let stalled = '';
 
     function statusText() {
       if (!activeMatch || !roomIdPattern.test(activeMatch)) return '房间编号无效。';
       if (!connectionSupported) return '请通过联机服务的网页地址打开观战链接。';
+      if (snapshot?.status === 'closed') return '房间已关闭';
       if (stalled) return stalled;
       if (!snapshot) return '正在连接房间 ' + activeMatch + '…';
       if (snapshot.status === 'finished') return '对局已结束';
@@ -106,7 +110,7 @@
       setText(byId('room-dialog-status'), status);
       byId('room-watch-link').value = shareUrl;
       byId('room-copy-watch').disabled = !shareUrl;
-      hostPanel.hidden = !host;
+      hostPanel.hidden = !host || snapshot?.status === 'closed';
       const entrants = snapshot?.entrants ?? [];
       const key = JSON.stringify(entrants);
       if (key !== entrantsKey) {
@@ -120,9 +124,11 @@
       const canStart = snapshot?.status === 'lobby' && host?.invites.every(invite =>
         entrants.some(entrant => entrant.seatId === invite.seatId && entrant.joined));
       start.hidden = Boolean(snapshot && snapshot.status !== 'lobby');
-      start.disabled = !canStart || starting || Boolean(stalled);
+      start.disabled = !canStart || starting || closing || Boolean(stalled);
       byId('room-start-hint').hidden = start.hidden;
       setText(start, starting ? '正在开局…' : '开始联机对局');
+      closeMatch.disabled = !snapshot || starting || closing || Boolean(stalled);
+      setText(closeMatch, closing ? '正在关闭…' : '关闭房间');
     }
 
     function showError(text) {
@@ -143,13 +149,14 @@
       stalled = '';
       if (!snapshot || data.revision > snapshot.revision) {
         snapshot = data;
+        if (snapshot.status === 'closed') clearTimeout(pollTimer);
         onSnapshot(data);
       }
       updateStatus();
     }
 
     async function poll() {
-      if (polling || !connectionSupported || !roomIdPattern.test(activeMatch || '') || snapshot?.status === 'finished') return;
+      if (polling || !connectionSupported || !roomIdPattern.test(activeMatch || '') || terminalStatuses.has(snapshot?.status)) return;
       polling = true;
       let delay = pollInterval;
       try {
@@ -161,7 +168,7 @@
         delay = error.status === 404 ? null : 2500;
       } finally {
         polling = false;
-        if (delay !== null && snapshot?.status !== 'finished') pollTimer = setTimeout(poll, delay);
+        if (delay !== null && !terminalStatuses.has(snapshot?.status)) pollTimer = setTimeout(poll, delay);
       }
     }
 
@@ -287,6 +294,23 @@
         showError(error.message || '开局失败，请稍后重试。');
       } finally {
         starting = false;
+        updateStatus();
+      }
+    };
+
+    closeMatch.onclick = async () => {
+      if (closeMatch.disabled || !host || snapshot?.status === 'closed') return;
+      if (!window.confirm('确定关闭这个房间？关闭后停止对局和入席，观战链接仍可查看最后的棋盘。')) return;
+      showError('');
+      closing = true;
+      updateStatus();
+      try {
+        const result = await roomRequest('/api/rooms/' + activeMatch + '/close', { hostToken: host.token });
+        applySnapshot(result);
+      } catch (error) {
+        showError(error.message || '关房失败，请稍后重试。');
+      } finally {
+        closing = false;
         updateStatus();
       }
     };
