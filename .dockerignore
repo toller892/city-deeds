@@ -1,0 +1,11 @@
+**
+!Dockerfile
+!package.json
+!package-lock.json
+!index.html
+!engine.js
+!world.js
+!server/
+!server/http.js
+!server/mcp.js
+!server/rooms.js

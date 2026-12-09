@@ -4,17 +4,24 @@
   "description": "季风商路 · 海峡市集（WebGL 港城版）",
   "scripts": {
     "vendor": "esbuild vendor/three-entry.mjs --bundle --minify --format=iife --legal-comments=inline --outfile=vendor/three.iife.js && cp node_modules/three/LICENSE vendor/THREE-LICENSE",
-    "build": "npm run vendor && python3 build.py"
+    "build": "npm run vendor && python3 build.py",
+    "start": "node server/http.js",
+    "test": "node --test"
   },
   "keywords": [],
   "author": "",
   "license": "MIT",
   "type": "commonjs",
   "dependencies": {
-    "three": "0.187.0"
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "three": "0.187.0",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "esbuild": "0.28.2"
   },
-  "private": true
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  }
 }

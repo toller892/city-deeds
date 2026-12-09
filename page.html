@@ -52,6 +52,7 @@
     <div class="mast-tools">
       <button id="kraken-toggle" type="button" class="tool kraken-btn" aria-expanded="false" aria-pressed="false" aria-controls="kraken-panel" title="展开 Kraken 实时行情面板 (K)"><span class="kraken-dot" aria-hidden="true"></span><span>Kraken 盘面</span><small id="kraken-pill" class="kraken-pill">实时</small></button>
       <span id="connection" class="connection">离线本地</span>
+      <button id="room-toggle" type="button" class="tool" aria-haspopup="dialog" aria-controls="room-dialog">联机房间</button>
       <button id="export" type="button" class="tool" title="导出整局 JSON 战报"><i aria-hidden="true" class="download-icon"></i>导出</button>
       <!-- Wide desktop: these sit inline (display: contents). ≤1180px: folded behind 更多. -->
       <div class="mast-secondary" id="mast-secondary" role="group" aria-label="更多工具">
@@ -82,6 +83,10 @@
     </section>
 
     <section class="dock" aria-label="对局控制">
+      <section id="room-watch" class="room-watch" aria-label="观战房间" hidden>
+        <p id="room-watch-status" role="status"></p>
+        <a id="room-local-link" href="./">返回本地</a>
+      </section>
       <section class="watch-turn" id="watch-turn" aria-label="本手实况" hidden>
         <div class="watch-route"><strong id="watch-actor"></strong><span id="watch-route"></span></div>
         <div class="watch-result" role="status">
@@ -174,6 +179,48 @@
   </main>
 
   <button type="button" class="scenic-exit" id="scenic-exit" hidden>回到操作界面 · H</button>
+
+  <dialog class="room-dialog" id="room-dialog" aria-labelledby="room-title">
+    <header>
+      <h2 id="room-title">联机房间</h2>
+      <button id="room-close" type="button" aria-label="关闭联机房间">×</button>
+    </header>
+    <div class="room-body">
+      <p id="room-dialog-error" class="room-error" role="status" hidden></p>
+      <p id="room-server-required" hidden>请通过运行联机服务的网页地址打开游戏来建立房间。</p>
+      <form id="room-create" hidden>
+        <div class="room-fields">
+          <label for="room-seed">种子<input id="room-seed" name="seed" type="number" min="0" max="999999999" step="1" inputmode="numeric" placeholder="随机"></label>
+          <label for="room-players">总席位<input id="room-players" name="players" type="number" required min="2" max="20" step="1" inputmode="numeric"></label>
+          <label for="room-agent-seats">外部 Agent 席位<input id="room-agent-seats" name="agentSeats" type="number" required min="1" max="20" step="1" inputmode="numeric"></label>
+        </div>
+        <p>其余席位由本地策略接管。</p>
+        <button id="room-create-submit" type="submit">创建房间</button>
+      </form>
+      <section id="room-details" hidden>
+        <p id="room-dialog-status" role="status"></p>
+        <label for="room-watch-link">观战链接</label>
+        <div class="room-copy">
+          <input id="room-watch-link" readonly>
+          <button id="room-copy-watch" type="button">复制链接</button>
+        </div>
+        <ul id="room-entrants" class="room-entrants" aria-label="外部 Agent 入席状态"></ul>
+        <section id="room-host" class="room-host" aria-labelledby="room-invites-title" hidden>
+          <h3 id="room-invites-title">席位邀请码</h3>
+          <p>把每个邀请码单独发给对应的 Agent。Agent 连接 MCP 地址时将邀请码作为 <code>X-Monsoon-Seat-Key</code> 请求头，然后调用 <code>join_match</code>，传入房间编号和 Agent 名称。</p>
+          <label for="room-mcp-url">MCP 地址</label>
+          <div class="room-copy">
+            <input id="room-mcp-url" readonly>
+            <button id="room-copy-mcp" type="button">复制地址</button>
+          </div>
+          <ol id="room-invites" class="room-invites"></ol>
+          <button id="room-start" type="button" disabled>开始联机对局</button>
+          <p id="room-start-hint">所有受邀席位入席后可开局。房主凭证保留在当前页面。</p>
+        </section>
+      </section>
+      <p id="room-copy-feedback" role="status" hidden></p>
+    </div>
+  </dialog>
 
   <dialog class="archive" id="archive" aria-labelledby="archive-title">
     <header><h2 id="archive-title">世界档案</h2><button type="button" id="archive-close" aria-label="关闭档案">×</button></header>

@@ -23,6 +23,10 @@
   const startPlayers = Number(params.get('players'));
   const maxSeats = CityWorld.participants.length;
   const defaultSeats = Math.min(12, maxSeats);
+  let watchRoom = params.get('room');
+  let roomState = null;
+  let queuedRoomState = null;
+  let roomPresenting = false;
   let settings = { ...defaults };
   let online = { connected: false, count: 0 };
   let providers = {};
@@ -53,13 +57,23 @@
 
   function draw() {
     view.render({
-      game, playerCount, settings, speed, running, busy, online, logs,
-      commanders: Object.fromEntries(game.players.map(player => [player.id, choiceList(player.id)])),
+      game, playerCount, settings, speed, running, busy: busy || watchRoom !== null, online, logs,
+      commanders: watchRoom === null ? Object.fromEntries(game.players.map(player => [player.id, choiceList(player.id)])) : {},
     });
+    if (watchRoom !== null) {
+      const phase = document.getElementById('phase');
+      phase.textContent = roomState?.status === 'finished' ? '已结算'
+        : roomState?.status === 'running' ? (roomState.waiting ? '等待 Agent 决策' : '联机观战')
+          : roomState ? '等待开局' : '连接房间';
+      if (game.seed === null) document.getElementById('seed-label').textContent = '联机';
+    }
   }
 
   function append(event) {
-    logs.push({ ...event, sequence: logs.length + 1 });
+    const data = event.data;
+    const agent = watchRoom !== null && data?.source === 'external-agent' && data.model;
+    const note = agent ? [agent, data.reason].filter(Boolean).join(' · ') : '';
+    logs.push({ ...event, text: note ? event.text + ' · ' + note : event.text, sequence: logs.length + 1 });
   }
 
   // Copy new engine events into the log and hand them to the view exactly once.
@@ -70,8 +84,68 @@
       fresh.push(logs[logs.length - 1]);
       eventCursor += 1;
     }
-    if (fresh.length || options.reset) view.events(fresh, game, { speed, ...options });
+    if (fresh.length || options.reset || options.refresh) {
+      view.events(options.skipVisuals ? [] : fresh, game, { speed, ...options });
+    }
     return fresh;
+  }
+
+  function enterRoom(matchId) {
+    watchRoom = matchId;
+    interruption.abort();
+    interruption = new AbortController();
+    clearTimeout(timer);
+    scheduleToken += 1;
+    running = busy = false;
+    speed = 4;
+    logs = [];
+    eventCursor = 0;
+    document.body.classList.add('room-watch-mode');
+    view.events([], game, { speed, reset: true, silent: true });
+    draw();
+  }
+
+  function receiveRoom(data) {
+    if (data.matchId !== watchRoom || (roomState && data.revision <= roomState.revision)) return;
+    // Keep polling while a scene is playing. Retain only the newest snapshot and do not queue
+    // a long replay when the server has already moved ahead of this screen.
+    queuedRoomState = data;
+    if (!roomPresenting) showRoomSnapshot();
+  }
+
+  function showRoomSnapshot() {
+    const data = queuedRoomState;
+    if (!data) return;
+    queuedRoomState = null;
+    const incoming = data.game;
+    const reset = !roomState || incoming.turn < game.turn || incoming.events.length < eventCursor;
+    const catchUp = reset || document.hidden || incoming.turn - game.turn > 1 || incoming.events.length - eventCursor > 28;
+    const firstFresh = eventCursor;
+    // Keep one external purchase visible when the latest poll also includes local turns, as
+    // long as the acting merchant is still standing at that shop.
+    const featured = reset || document.hidden ? -1 : incoming.events.slice(firstFresh).findLastIndex(event =>
+      ['buy', 'upgrade'].includes(event.type) && event.data?.source === 'external-agent' &&
+      incoming.players.some(player => player.id === event.player && player.position === event.data.tile));
+    if (reset) {
+      logs = [];
+      eventCursor = 0;
+    }
+    roomState = data;
+    game = incoming;
+    playerCount = game.players.length;
+    running = data.status === 'running';
+    speed = featured >= 0 ? 2 : 4;
+    const fresh = collectEvents({ reset, refresh: true, silent: catchUp, skipVisuals: catchUp });
+    draw();
+    const replay = featured >= 0 ? [fresh[featured]] : catchUp ? [] : fresh;
+    if (!replay.length || data.status === 'lobby') return;
+    roomPresenting = true;
+    void view.present(replay, game, interruption.signal)
+      .catch(error => console.warn('联机演出未完成', error))
+      .finally(() => {
+        roomPresenting = false;
+        showRoomSnapshot();
+      });
   }
 
   function audit(type, pending, text, data) {
@@ -188,14 +262,14 @@
   async function schedule() {
     clearTimeout(timer);
     const token = ++scheduleToken;
-    if (!running || busy || game.phase === 'finished') return;
+    if (watchRoom !== null || !running || busy || game.phase === 'finished') return;
     await view.settle();
     if (token !== scheduleToken || !running || busy || game.phase === 'finished') return;
     timer = setTimeout(() => void step(), 850 / speed);
   }
 
   async function step() {
-    if (busy || game.phase === 'finished') return;
+    if (watchRoom !== null || busy || game.phase === 'finished') return;
     clearTimeout(timer);
     busy = true;
     const { signal } = interruption;
@@ -224,7 +298,7 @@
   }
 
   function start() {
-    if (game.phase === 'finished') return;
+    if (watchRoom !== null || game.phase === 'finished') return;
     running = !running;
     if (!running) {
       scheduleToken += 1;
@@ -263,10 +337,12 @@
   }
 
   function reset() {
+    if (watchRoom !== null) return;
     openGame(Number(game.seed) + 1);
   }
 
   function setPlayerCount(value) {
+    if (watchRoom !== null) return;
     if (!Number.isInteger(value) || value < 2 || value > maxSeats) return;
     if (value === playerCount || game.turn > 0 || running || busy) return;
     playerCount = value;
@@ -274,6 +350,7 @@
   }
 
   function setSpeed(value) {
+    if (watchRoom !== null) return;
     if (![1, 2, 4, 8].includes(value)) return;
     speed = value;
     draw();
@@ -281,6 +358,7 @@
   }
 
   function setCommander(id, value) {
+    if (watchRoom !== null) return;
     if (!game.players.some(player => player.id === id) || game.turn > 0 || running || busy) return;
     if (!choiceList(id).some(choice => choice.value === value && !choice.disabled)) return;
     settings = { ...settings, [id]: value };
@@ -320,10 +398,18 @@
       tiles: game.tiles,
       events: logs,
     };
+    if (roomState) {
+      report.room = { matchId: roomState.matchId, status: roomState.status, entrants: roomState.entrants };
+      report.externalAgentUsage = {
+        requests: count('agent_turn'),
+        accepted: logs.filter(log => log.data?.source === 'external-agent' && ['buy', 'upgrade', 'pass'].includes(log.type)).length,
+        fallback: count('fallback'),
+      };
+    }
     const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = `${CityWorld.title}-战报-${game.seed}.json`;
+    link.download = `${CityWorld.title}-战报-${watchRoom ?? game.seed}.json`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -334,7 +420,7 @@
       const result = await fetch('/api/health', { signal: AbortSignal.timeout(4500) });
       if (!result.ok) return;
       const status = await result.json();
-      if (!status.providers || !status.slots) return;
+      if (watchRoom !== null || !status.providers || !status.slots) return;
       providers = status.providers;
       slots = status.slots;
       online = { connected: true, count: Object.values(slots).filter(slot => slot.available).length };
@@ -345,12 +431,18 @@
   }
 
   const view = CityView.mount({ start, step, reset, exportLog, setCommander, setSpeed, setPlayerCount });
-  collectEvents({ reset: true });
-  draw();
-  const skipTurns = Number(params.get('turns'));
-  if (Number.isInteger(skipTurns) && skipTurns > 0) fastForward(Math.min(skipTurns, 4000));
-  if (params.get('autoplay') === '1') start();
-  void discover();
+  if (watchRoom === null) {
+    collectEvents({ reset: true });
+    draw();
+    const skipTurns = Number(params.get('turns'));
+    if (Number.isInteger(skipTurns) && skipTurns > 0) fastForward(Math.min(skipTurns, 4000));
+    if (params.get('autoplay') === '1') start();
+    void discover();
+  } else enterRoom(watchRoom);
+  globalThis.CityRoomUI.mount({
+    roomId: watchRoom, maxSeats, defaults: () => ({ players: playerCount }),
+    onEnter: enterRoom, onSnapshot: receiveRoom,
+  });
 
   // Read-only hooks for the self-test page and browser console checks.
   globalThis.CityApp = {

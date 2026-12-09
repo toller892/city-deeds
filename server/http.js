@@ -1,0 +1,156 @@
+"use strict";
+
+const http = require("node:http");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { z } = require("zod");
+const { createRooms, GameError } = require("./rooms.js");
+const { handleMcp } = require("./mcp.js");
+
+const bodyLimit = 32 * 1024;
+const createInput = z.strictObject({
+  seed: z.number().int().min(0).max(999999999).nullable().optional(),
+  players: z.number().int().min(2).max(20),
+  agentSeats: z.number().int().min(1).max(20),
+});
+const startInput = z.strictObject({ hostToken: z.string().min(1).max(128) });
+
+function send(res, status, payload, headers = {}) {
+  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", ...headers });
+  res.end(JSON.stringify(payload));
+}
+
+function readJson(req) {
+  if (req.headers["content-type"]?.split(";")[0].trim().toLowerCase() !== "application/json") {
+    throw new GameError(415, "unsupported_media_type", "请使用 application/json。");
+  }
+  const tooLarge = () => new GameError(413, "body_too_large", "请求正文过大。");
+  if (Number(req.headers["content-length"]) > bodyLimit) throw tooLarge();
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > bodyLimit) {
+        chunks.length = 0;
+        reject(tooLarge());
+      } else {
+        chunks.push(chunk);
+      }
+    });
+    req.once("error", reject);
+    req.once("end", () => {
+      if (size > bodyLimit) return;
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+      } catch {
+        reject(new GameError(400, "invalid_json", "请求必须包含有效 JSON。"));
+      }
+    });
+  });
+}
+
+function validateInput(schema, input) {
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) throw new GameError(400, "invalid_input", "请求参数无效。");
+  return parsed.data;
+}
+
+function parseOrigin(input) {
+  if (!input) return undefined;
+  const url = new URL(input);
+  if (!["https:", "http:"].includes(url.protocol) || url.origin !== input) {
+    throw new Error("MONSOON_PUBLIC_ORIGIN must be a complete origin without a path");
+  }
+  return url;
+}
+
+function checkOrigin(req, publicOrigin, trustPublishProxy) {
+  const hosts = req.headersDistinct.host || [];
+  if (hosts.length !== 1) throw new GameError(403, "invalid_host", "请求地址无效。");
+  const host = hosts[0].toLowerCase();
+  const port = req.socket.localPort;
+  const localHosts = ["localhost", "127.0.0.1", "[::1]"].map(name => port === 80 ? name : name + ":" + port);
+  let expectedOrigin;
+  if (publicOrigin && host === publicOrigin.host) expectedOrigin = publicOrigin.origin;
+  else if (localHosts.includes(host)) expectedOrigin = "http://" + host;
+  // This mode is for the publishing gateway that validates public domains and preserves Host.
+  // Forwarded headers supplied by callers never select the expected origin.
+  else if (!publicOrigin && trustPublishProxy && /^[a-z0-9.-]+(?::[0-9]{1,5})?$/.test(host)) {
+    expectedOrigin = "https://" + host;
+  }
+  if (!expectedOrigin) throw new GameError(403, "invalid_host", "请求地址无效。");
+  if (req.headers.origin !== undefined && req.headers.origin !== expectedOrigin) {
+    throw new GameError(403, "invalid_origin", "请求来源无效。");
+  }
+}
+
+function createServer({ rooms, publicOrigin, trustPublishProxy = false }) {
+  const configuredOrigin = parseOrigin(publicOrigin);
+  const html = fs.readFileSync(path.join(__dirname, "..", "index.html"));
+  const server = http.createServer(async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    const pathname = (req.url || "").split("?", 1)[0];
+    try {
+      if (pathname === "/health" && (req.method === "GET" || req.method === "HEAD")) {
+        return send(res, 200, { ok: true, service: "monsoon-harbour" });
+      }
+      checkOrigin(req, configuredOrigin, trustPublishProxy);
+      if (pathname === "/mcp") {
+        if (req.method !== "POST") {
+          return send(res, 405, { jsonrpc: "2.0", id: null, error: { code: -32000, message: "Use POST for stateless MCP." } }, { Allow: "POST" });
+        }
+        return await handleMcp(req, res, await readJson(req), rooms);
+      }
+      if ((pathname === "/" || pathname === "/index.html") && (req.method === "GET" || req.method === "HEAD")) {
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Content-Length": html.length });
+        return res.end(req.method === "HEAD" ? undefined : html);
+      }
+      if (pathname === "/api/rooms" && req.method === "POST") {
+        const input = validateInput(createInput, await readJson(req));
+        return send(res, 201, rooms.createMatch(input));
+      }
+      const roomPath = /^\/api\/rooms\/([A-Za-z0-9_-]{12})(\/start)?$/.exec(pathname);
+      if (roomPath && !roomPath[2] && req.method === "GET") return send(res, 200, rooms.publicState(roomPath[1]));
+      if (roomPath?.[2] && req.method === "POST") {
+        const { hostToken } = validateInput(startInput, await readJson(req));
+        return send(res, 200, rooms.startMatch(roomPath[1], hostToken));
+      }
+      return send(res, 404, { code: "not_found", error: "找不到此地址。" });
+    } catch (error) {
+      if (res.headersSent || res.destroyed) return;
+      const known = error instanceof GameError;
+      const status = known ? error.status : 500;
+      const message = known ? error.message : "服务暂时无法完成请求。";
+      if (pathname === "/mcp") {
+        return send(res, status, { jsonrpc: "2.0", id: null, error: { code: error.code === "invalid_json" ? -32700 : -32000, message } });
+      }
+      send(res, status, { code: known ? error.code : "internal_error", error: message });
+    }
+  });
+  const timer = setInterval(() => {
+    try { rooms.tick(); }
+    catch { console.error("Monsoon room update failed."); }
+  }, 350);
+  timer.unref();
+  server.once("close", () => { clearInterval(timer); rooms.close?.(); });
+  return server;
+}
+
+if (require.main === module) {
+  const env = process.env;
+  const trustPublishProxy = env.MONSOON_TRUST_PUBLISH_PROXY === "1";
+  const rooms = createRooms({
+    dataFile: env.MONSOON_DATA_FILE || (trustPublishProxy ? undefined : path.join(os.homedir(), ".monsoon-harbour", "rooms.json")),
+    turnTimeoutMs: env.MONSOON_TURN_TIMEOUT_MS ? Number(env.MONSOON_TURN_TIMEOUT_MS) : undefined,
+  });
+  const host = env.HOST || "127.0.0.1";
+  const port = Number(env.PORT ?? 8080);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Invalid PORT");
+  const server = createServer({ rooms, publicOrigin: env.MONSOON_PUBLIC_ORIGIN, trustPublishProxy });
+  server.listen(port, host, () => console.log("Monsoon game server listening on port " + server.address().port));
+}
+
+module.exports = { createServer };

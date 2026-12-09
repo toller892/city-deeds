@@ -1,0 +1,76 @@
+.room-watch {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 9px;
+  background: #16232c;
+  border-left: 3px solid var(--sea);
+  font-size: 13px;
+}
+.room-watch a { color: var(--muted); white-space: nowrap; }
+.room-watch-mode :is(#connection, .dock .actions, #keys, .seat-label, .quick, .commander) { display: none; }
+
+.room-dialog {
+  width: min(620px, calc(100vw - 40px));
+  max-height: calc(100vh - 70px);
+  padding: 0;
+  background: #1d2427;
+  color: var(--ink);
+  border: 1px solid var(--glass-line);
+  box-shadow: 0 16px 55px #100d14b3;
+}
+.room-dialog::backdrop { background: #14151eaa; }
+.room-dialog > header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  background: #22282a;
+  border-bottom: 1px solid var(--glass-line);
+}
+.room-dialog h2 { font: 800 19px var(--serif); }
+.room-dialog h3 { font: 800 15px var(--serif); }
+.room-body, .room-body form, #room-details, .room-host { display: grid; gap: 12px; }
+.room-body { padding: 14px 16px 18px; font-size: 13px; line-height: 1.5; }
+.room-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
+.room-fields label { display: grid; gap: 4px; }
+.room-dialog input {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 5px 7px;
+  border: 1px solid var(--glass-line);
+  background: #141c22;
+  color: var(--ink);
+}
+.room-copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px; }
+.room-dialog button {
+  min-height: 30px;
+  width: max-content;
+  padding: 3px 9px;
+  background: #35464c;
+  border: 1px solid var(--glass-line);
+}
+.room-dialog button:disabled { opacity: .55; }
+.room-dialog :is(#room-create-submit, #room-start):enabled {
+  color: #34251f;
+  background: var(--lamp);
+  font-weight: 800;
+}
+.room-error { color: var(--loss); }
+.room-entrants, .room-invites { display: grid; gap: 5px; list-style: none; }
+.room-entrants:empty { display: none; }
+.room-invites li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3px 7px;
+  padding: 5px 7px;
+  background: #263136;
+}
+.room-invites span { grid-column: 1 / -1; }
+.room-invites code { overflow-wrap: anywhere; user-select: all; }
+.room-host { border-top: 1px solid var(--glass-line); padding-top: 10px; }

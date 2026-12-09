@@ -16,12 +16,12 @@ root = Path(__file__).resolve().parent
 VENDOR = "vendor/three.iife.js"
 VENDOR_LICENSE = "vendor/THREE-LICENSE"
 OPTIONAL = ("three-buildings.js",)
-SCRIPTS = ("world.js", "engine.js", "sprites.js", "audio.js", "harbour.js", "three-buildings.js", "harbour3d.js", "show.js", "observer.js", "view.js", "app.js", "kraken-dashboard.js")
+SCRIPTS = ("world.js", "engine.js", "sprites.js", "audio.js", "harbour.js", "three-buildings.js", "harbour3d.js", "show.js", "observer.js", "view.js", "rooms-ui.js", "app.js", "kraken-dashboard.js")
 PANORAMA = "straits-panorama.jpg"
 TOKEN = 'url("straits-panorama.jpg")'
 
 shell = (root / "page.html").read_text(encoding="utf-8")
-style = (root / "style.css").read_text(encoding="utf-8")
+style = "\n".join((root / name).read_text(encoding="utf-8") for name in ("style.css", "rooms.css"))
 missing = [name for name in SCRIPTS if not (root / name).exists() and name not in OPTIONAL]
 if missing or not (root / VENDOR).exists():
     raise SystemExit("Missing sources: " + ", ".join(missing + ([] if (root / VENDOR).exists() else [VENDOR + " (run npm install && npm run vendor)"])))

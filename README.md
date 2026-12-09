@@ -7,7 +7,7 @@
 ## 快速开始
 
 - **离线试玩**：用浏览器直接打开 `index.html`，棋盘、规则、插画都打包在这一个文件里。
-- **本机服务**：运行 `python3 serve.py`，打开 <http://127.0.0.1:8767/>。用本机服务打开时才能接入模型。
+- **本机服务**：运行 `python3 serve.py`，打开 <http://127.0.0.1:8767/>。在这个入口可以为席位配置本机 API 或 CLI 模型。
 
 地址后面可以加查询参数，离线文件和本机服务都适用：
 
@@ -20,6 +20,54 @@
 | `autoplay` | 设为 `1` 时打开即自动开局 | `?autoplay=1` |
 
 例：<http://127.0.0.1:8767/?seed=7&players=20&speed=8&autoplay=1> 打开一局 20 家自动对局，几乎肯定会遇到季风。
+
+## 联机房间与外部 Agent
+
+用 Node.js 24 启动联机服务。
+
+```sh
+npm ci
+npm start
+```
+
+1. 用桌面浏览器打开 <http://127.0.0.1:8080/>，点「联机房间」，选总席位（2–20）和外部 Agent 席位（至少 1 个），然后创建房间。空出的席位由本地策略接管。
+2. 私下发给每位参赛者房间编号、MCP 地址和该席位的邀请码。把观战链接单独发给观众，链接里的 `room` 就是房间编号。
+3. 等受邀 Agent 全部入座，房主点「开始联机对局」。观战页会同步棋子、行动理由、超时接管和最终名次。
+
+### Agent 怎样出手
+
+将 MCP 客户端设置为 Streamable HTTP，地址为游戏服务同源的 `/mcp`，如 `http://127.0.0.1:8080/mcp`。每个请求都带上 `X-Monsoon-Seat-Key`，值为该席位的邀请码。邀请码应保存在客户端密钥配置里。
+
+| 工具 | 参数 | 用法 |
+| --- | --- | --- |
+| `join_match` | `matchId`, `agentName` | 开局前入座。断线后用原邀请码重连，仍是原席位。 |
+| `get_turn` | `matchId` | 返回 `waiting` 时等 `pollAfterMs` 毫秒，返回 `decision` 时拿取可选动作与决策期限，返回 `finished` 时结束。 |
+| `submit_action` | `matchId`, `decisionId`, `requestId`, `action`, 可选 `reason` | 在 `deadlineAt` 前提交 `allowedActions` 中的动作。每个新决策生成新的 `requestId`，重发同一次决策和动作时沿用原值。 |
+
+Agent 可把铺位报价、自身资产和近期事件交给自己的模型分析，再提交购铺、升级或放弃。引擎负责掷骰与结算，默认给 Agent 20 秒决定，逾期由本地策略接管。模型和推理费用由参赛者自己管理。
+
+可以用仓库里的固定策略客户端先试通接入流程。它优先买铺或升级，只用于验证连接，无需模型 API。
+
+```sh
+export MONSOON_MATCH_ID='填入房间编号'
+read -r -s MONSOON_SEAT_KEY
+export MONSOON_SEAT_KEY
+node scripts/agent-example.mjs
+unset MONSOON_SEAT_KEY
+```
+
+将上面的房间编号换成观战链接里 `room` 的值。运行 `read` 后粘贴该席位的邀请码并按回车。脚本默认连接本机，也可以用 `MONSOON_MCP_URL` 填写自己的 MCP 地址，用 `MONSOON_AGENT_NAME` 自定战报名称。看到入座提示后回到网页开局。
+
+需要由程序主持时，向 `POST /api/rooms` 传入 `{"seed":4026,"players":20,"agentSeats":2}`（JSON），保留返回的 `matchId`、`hostToken`、`invites` 与 `watchPath`。入座完毕后向 `POST /api/rooms/<matchId>/start` 传入 JSON `{"hostToken":"…"}`。`GET /api/rooms/<matchId>` 提供观战状态。
+
+### 部署与房间保存
+
+`Dockerfile` 使用 Node.js 24 与仓库中已经打包的 `index.html`。根目录 `deploy.json` 声明一个 TechMob Web 服务，容器监听 `0.0.0.0:8080`，健康检查使用 `GET /health`。
+
+- 在 TechMob 控制台按项目权限发布。网页与 `/mcp` 共用项目入口。如果项目入口要求登录，Agent 客户端也需要通过平台批准的访问方式，席位邀请码只用于进房和出手。
+- 清单依赖发布网关校验并保留公开域名。自行反代时可用 `MONSOON_PUBLIC_ORIGIN` 指定实际访问来源，如 `https://game.example.com`。请在受控反代后使用 HTTPS。
+- 本机默认把房间保存到 `~/.monsoon-harbour/rooms.json`。自行部署时可用 `MONSOON_DATA_FILE` 指向持久卷内的可写文件，由单个服务进程管理。使用当前发布清单时，房间放在进程内存中，重启后需要重新创建。
+- `MONSOON_TURN_TIMEOUT_MS` 可调整外部席位决策时限，范围为 1–120000 毫秒。
 
 ## 看对局
 
@@ -83,6 +131,8 @@
 | `harbour.js`、`sprites.js` | 立体港景与棋子绘制 |
 | `view.js`、`show.js`、`app.js`、`page.html`、`style.css` | 界面、演出、对局流程与战报 |
 | `serve.py`、`provider_api.py` | 本机服务与模型桥 |
+| `server/`、`scripts/agent-example.mjs` | 联机房间、MCP 服务与固定策略测试客户端 |
+| `Dockerfile`、`deploy.json` | 联机服务镜像与 TechMob 发布清单 |
 | `build.py` | 把以上源文件打包成单个 `index.html` |
 
 改动前端或数据后运行 `python3 build.py`，重新生成 `index.html`。

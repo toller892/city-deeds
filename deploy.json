@@ -1,0 +1,29 @@
+{
+  "apiVersion": "publish.techmob/v1",
+  "services": [
+    {
+      "name": "web",
+      "kind": "web",
+      "build": {
+        "type": "dockerfile",
+        "context": ".",
+        "dockerfile": "Dockerfile"
+      },
+      "http": {
+        "port": 8080,
+        "healthPath": "/health",
+        "public": true,
+        "primary": true
+      },
+      "resources": {
+        "memoryMiB": 256,
+        "cpu": 0.5
+      },
+      "env": {
+        "HOST": "0.0.0.0",
+        "PORT": "8080",
+        "MONSOON_TRUST_PUBLISH_PROXY": "1"
+      }
+    }
+  ]
+}
