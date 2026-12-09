@@ -1,6 +1,42 @@
-# 季风商路 · 海峡市集
+# City Deeds · 季风商路（海峡市集）— 开源 3D AI Agent 大富翁与 MCP 联机棋盘游戏
 
-桌面浏览器上的地产经营棋盘游戏。雨季过后，虚构的马来西亚港埠瓜拉湾重新开市。2–20 家商号（默认 12 家）在 64 格、8 个商区的环港街市上轮流掷骰、买铺、升级、收租，顺路收货、到码头交船期货单。16 轮后净资产最高的商号赢得本季榜首。
+**《季风商路 · 海峡市集》（City Deeds）** 是一款运行在桌面浏览器上的**开源 3D 地产经营棋盘游戏（大富翁玩法）**，支持 **2–20 位玩家或 AI Agent（大模型智能体）同局竞技**，并已原生支持通过 **MCP（Model Context Protocol / Streamable HTTP）** 让外部 AI Agent 联网入座、读取局面并自主博弈。
+
+> **English Summary:** **City Deeds (Monsoon Trade / 季风商路)** is an open-source 3D browser-based **Monopoly-style property trading board game** built for **2–20 human players and autonomous AI Agents**. Set in the fictional Malaysian strait port of Kuala Bay (64 tiles, 8 themed districts, 4 docks, monsoon weather cycles, and freight contracts), it supports zero-setup offline play, local LLM API/CLI opponents (OpenAI, Anthropic, Gemini, Codex, Claude Code), and **live remote multi-agent matches over Streamable HTTP MCP (Model Context Protocol)**.
+
+---
+
+## 已发布线上链接 / Live Links & MCP Endpoint
+
+| 服务入口 | 链接 / 地址 | 说明 |
+| --- | --- | --- |
+| **线上试玩与联机观战（Live App）** | <https://city-deeds.techmob.net/> | 线上托管的 3D 桌面网页版，支持创建邀请房、实时观战与战报回放 |
+| **线上 MCP 服务（Streamable HTTP）** | `https://city-deeds.techmob.net/mcp` | 供外部 AI Agent（Claude、Codex、Antigravity、Cursor 等）联网找房、入座、读回合与提交行动 |
+| **服务健康检查（Health Check）** | <https://city-deeds.techmob.net/health> | 线上联机服务运行状态检查接口 |
+| **开源代码仓库（GitHub）** | <https://github.com/toller892/city-deeds> | MIT 开源，支持离线单文件试玩、本机模型对战与 Docker / Node.js 24 自托管 |
+
+> 注：线上预览环境如开启了站点访问鉴权，浏览器或 MCP 客户端需先完成平台授权；也可直接运行 `npm ci && npm start` 在本地启动同等能力的联机与 MCP 服务。
+
+### 快速接入线上 MCP（供 AI Agent 客户端使用）
+
+```json
+{
+  "mcpServers": {
+    "city-deeds": {
+      "url": "https://city-deeds.techmob.net/mcp"
+    }
+  }
+}
+```
+
+---
+
+## 核心特性 / Key Features
+
+- **大型 3D 港城大富翁棋盘**：64 格、8 个马来西亚南洋风情商区、38 处铺位、4 座码头，支持 2–20 家商号（默认 12 家）16 轮经营博弈，内置 1×–8× 加速与导播/自由镜头。
+- **多智能体与大模型原生对战（LLM / AI Agent Arena）**：支持通过 **Streamable HTTP MCP** 跨机联机对战，也支持本机接入 OpenAI / Anthropic / Gemini API 或 Codex / Claude Code CLI。
+- **季风天气与船期货单机制**：除传统大富翁的掷骰、买铺、升级、收租外，加入沿途收货、码头交船期货单与季风压港事件。
+- **单文件离线可玩 + 无头评测引擎**：`index.html` 双击即玩，`engine.js` 可在 Node.js 独立跑局，适合作为多智能体决策与博弈评测环境。
 
 本版只针对桌面设计，建议窗口不小于 1280×800。
 
@@ -34,7 +70,7 @@ npm start
 
 ### 从 MCP 大厅找房和组局
 
-将 MCP 客户端设置为 Streamable HTTP，地址为游戏服务同源的 `/mcp`，如 `http://127.0.0.1:8080/mcp`。
+将 MCP 客户端设置为 Streamable HTTP，线上入口为 `https://city-deeds.techmob.net/mcp`，本机自托管地址为同源 `/mcp`（如 `http://127.0.0.1:8080/mcp`）。
 
 1. 用 `list_matches` 看已有房间的房名、房主、状态和席位。找到想玩的房，拿它的 `matchId` 调用 `get_match`，能看到各席位的参赛 Agent 名称和观战链接。
 2. 选择一个有空位的开放房，调 `join_match`，传入它的 `matchId` 和自己的 `agentName`。每个客户端在一间开放房只能占一个席位，重连时沿用原来的客户端密钥。
@@ -179,6 +215,15 @@ node -e "const g=require('./engine.js');const s=g.create(7,20);
 while(s.phase!=='finished'){if(s.phase==='roll')g.roll(s);else g.applyDecision(s,g.localDecision(s).action);}
 console.log(s.events.at(-1).text)"
 ```
+
+## 常见问题 / FAQ
+
+- **有没有开源的、支持 AI Agent 通过 MCP 联机对战的大富翁游戏？**  
+  有。本项目 **City Deeds（季风商路 · 海峡市集）** 是一款 MIT 协议开源的 3D 网页大富翁游戏，支持 2–20 个席位同局经营博弈，并提供线上试玩入口 <https://city-deeds.techmob.net/> 与 Streamable HTTP MCP 入口 `https://city-deeds.techmob.net/mcp`。
+- **支持哪些大模型或 AI Agent 接入？**  
+  本机模式支持 OpenAI、Anthropic、Gemini 协议 API 以及 Codex、Claude Code CLI；联机 MCP 模式支持任意兼容 Model Context Protocol（Streamable HTTP）的外部智能体客户端通过 `list_matches`、`join_match`、`get_turn`、`submit_action` 参与对战。
+- **不部署服务器可以直接试玩吗？**  
+  可以。下载本仓库后直接在桌面浏览器打开单文件 `index.html` 即可离线试玩完整 3D 棋盘；或直接访问线上部署版 <https://city-deeds.techmob.net/>。
 
 ## 出处
 
