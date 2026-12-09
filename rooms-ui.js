@@ -31,6 +31,8 @@
     const dialog = byId('room-dialog');
     const form = byId('room-create');
     const create = byId('room-create-submit');
+    const roomNameInput = byId('room-name');
+    const hostNameInput = byId('room-host-name');
     const seed = byId('room-seed');
     const players = byId('room-players');
     const agents = byId('room-agent-seats');
@@ -61,10 +63,11 @@
       if (!connectionSupported) return '请通过联机服务的网页地址打开观战链接。';
       if (stalled) return stalled;
       if (!snapshot) return '正在连接房间 ' + activeMatch + '…';
-      if (snapshot.status === 'finished') return '房间 ' + activeMatch + ' · 对局已结束';
+      if (snapshot.status === 'finished') return '对局已结束';
       if (snapshot.status === 'lobby') {
-        const joined = snapshot.entrants.filter(entrant => entrant.joined).length;
-        return '房间 ' + activeMatch + ' · 等待开局 · 外部 Agent ' + joined + '/' + snapshot.entrants.length + ' 已入席';
+        const joined = snapshot.joinedAgentSeats ?? snapshot.entrants.filter(entrant => entrant.joined).length;
+        const reserved = snapshot.agentSeats ?? snapshot.entrants.length;
+        return '等待开局 · 外部 Agent ' + joined + '/' + reserved + ' 已入席';
       }
       if (snapshot.waiting) {
         const { seatId, deadlineAt } = snapshot.waiting;
@@ -73,7 +76,7 @@
         const remaining = Number.isFinite(end) ? ' · 剩余 ' + Math.max(0, Math.ceil((end - Date.now()) / 1000)) + ' 秒' : '';
         return '等待 ' + agent + ' 决策' + remaining;
       }
-      return '房间 ' + activeMatch + ' · 联机对局进行中';
+      return '联机对局进行中';
     }
 
     function seatName(seatId) {
@@ -89,7 +92,17 @@
       setText(byId('room-toggle'), active ? '房间信息' : '联机房间');
       if (!active) return;
       const status = statusText();
-      setText(byId('room-watch-status'), status);
+      const title = snapshot?.roomName || '房间 ' + activeMatch;
+      const policy = snapshot?.joinPolicy === 'open' ? 'MCP 公开房间' : '邀请码房间';
+      const owner = snapshot?.hostName ? '房主 ' + snapshot.hostName : '';
+      const meta = byId('room-meta');
+      setText(byId('room-title'), snapshot ? title : '房间信息');
+      meta.hidden = !snapshot;
+      if (snapshot) {
+        const seats = (snapshot.players ?? snapshot.game.players.length) + ' 个总席位';
+        setText(meta, ['编号 ' + activeMatch, policy, seats, owner].filter(Boolean).join(' · '));
+      }
+      setText(byId('room-watch-status'), snapshot ? [title, owner, policy, status].filter(Boolean).join(' · ') : status);
       setText(byId('room-dialog-status'), status);
       byId('room-watch-link').value = shareUrl;
       byId('room-copy-watch').disabled = !shareUrl;
@@ -234,8 +247,11 @@
       creating = create.disabled = true;
       try {
         const agentSeats = agents.valueAsNumber;
+        const roomName = roomNameInput.value.trim();
+        const owner = hostNameInput.value.trim();
         const result = await roomRequest('/api/rooms', {
           seed: seed.value ? seed.valueAsNumber : null, players: players.valueAsNumber, agentSeats,
+          ...(roomName ? { roomName } : {}), ...(owner ? { hostName: owner } : {}),
         });
         if (!roomIdPattern.test(result.matchId || '') || typeof result.hostToken !== 'string' ||
           !Array.isArray(result.invites) || result.invites.length !== agentSeats || result.invites.some(invite =>

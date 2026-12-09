@@ -1155,6 +1155,7 @@ body.kraken-full .kraken-panel {
   font-size: 13px;
 }
 .room-watch a { color: var(--muted); white-space: nowrap; }
+.room-watch p { min-width: 0; overflow-wrap: anywhere; }
 .room-watch-mode :is(#connection, .dock .actions, #keys, .seat-label, .quick, .commander) { display: none; }
 
 .room-dialog {
@@ -1179,11 +1180,14 @@ body.kraken-full .kraken-panel {
   border-bottom: 1px solid var(--glass-line);
 }
 .room-dialog h2 { font: 800 19px var(--serif); }
+.room-dialog h2, .room-meta { overflow-wrap: anywhere; }
 .room-dialog h3 { font: 800 15px var(--serif); }
 .room-body, .room-body form, #room-details, .room-host { display: grid; gap: 12px; }
 .room-body { padding: 14px 16px 18px; font-size: 13px; line-height: 1.5; }
 .room-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
-.room-fields label { display: grid; gap: 4px; }
+.room-identity-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.room-fields label, .room-identity-fields label { display: grid; gap: 4px; }
+.room-meta { color: var(--muted); }
 .room-dialog input {
   width: 100%;
   min-width: 0;
@@ -1405,15 +1409,20 @@ body.kraken-full .kraken-panel {
       <p id="room-dialog-error" class="room-error" role="status" hidden></p>
       <p id="room-server-required" hidden>请通过运行联机服务的网页地址打开游戏来建立房间。</p>
       <form id="room-create" hidden>
+        <div class="room-identity-fields">
+          <label for="room-name">房间名称（可选）<input id="room-name" name="roomName" maxlength="48" autocomplete="off"></label>
+          <label for="room-host-name">房主显示名称（可选）<input id="room-host-name" name="hostName" maxlength="48" autocomplete="off"></label>
+        </div>
         <div class="room-fields">
           <label for="room-seed">种子<input id="room-seed" name="seed" type="number" min="0" max="999999999" step="1" inputmode="numeric" placeholder="随机"></label>
           <label for="room-players">总席位<input id="room-players" name="players" type="number" required min="2" max="20" step="1" inputmode="numeric"></label>
           <label for="room-agent-seats">外部 Agent 席位<input id="room-agent-seats" name="agentSeats" type="number" required min="1" max="20" step="1" inputmode="numeric"></label>
         </div>
-        <p>其余席位由本地策略接管。</p>
+        <p>外部 Agent 凭邀请码入席，其余席位由本地策略接管。</p>
         <button id="room-create-submit" type="submit">创建房间</button>
       </form>
       <section id="room-details" hidden>
+        <p id="room-meta" class="room-meta" hidden></p>
         <p id="room-dialog-status" role="status"></p>
         <label for="room-watch-link">观战链接</label>
         <div class="room-copy">
@@ -18231,6 +18240,8 @@ void main() {
     const dialog = byId('room-dialog');
     const form = byId('room-create');
     const create = byId('room-create-submit');
+    const roomNameInput = byId('room-name');
+    const hostNameInput = byId('room-host-name');
     const seed = byId('room-seed');
     const players = byId('room-players');
     const agents = byId('room-agent-seats');
@@ -18261,10 +18272,11 @@ void main() {
       if (!connectionSupported) return '请通过联机服务的网页地址打开观战链接。';
       if (stalled) return stalled;
       if (!snapshot) return '正在连接房间 ' + activeMatch + '…';
-      if (snapshot.status === 'finished') return '房间 ' + activeMatch + ' · 对局已结束';
+      if (snapshot.status === 'finished') return '对局已结束';
       if (snapshot.status === 'lobby') {
-        const joined = snapshot.entrants.filter(entrant => entrant.joined).length;
-        return '房间 ' + activeMatch + ' · 等待开局 · 外部 Agent ' + joined + '/' + snapshot.entrants.length + ' 已入席';
+        const joined = snapshot.joinedAgentSeats ?? snapshot.entrants.filter(entrant => entrant.joined).length;
+        const reserved = snapshot.agentSeats ?? snapshot.entrants.length;
+        return '等待开局 · 外部 Agent ' + joined + '/' + reserved + ' 已入席';
       }
       if (snapshot.waiting) {
         const { seatId, deadlineAt } = snapshot.waiting;
@@ -18273,7 +18285,7 @@ void main() {
         const remaining = Number.isFinite(end) ? ' · 剩余 ' + Math.max(0, Math.ceil((end - Date.now()) / 1000)) + ' 秒' : '';
         return '等待 ' + agent + ' 决策' + remaining;
       }
-      return '房间 ' + activeMatch + ' · 联机对局进行中';
+      return '联机对局进行中';
     }
 
     function seatName(seatId) {
@@ -18289,7 +18301,17 @@ void main() {
       setText(byId('room-toggle'), active ? '房间信息' : '联机房间');
       if (!active) return;
       const status = statusText();
-      setText(byId('room-watch-status'), status);
+      const title = snapshot?.roomName || '房间 ' + activeMatch;
+      const policy = snapshot?.joinPolicy === 'open' ? 'MCP 公开房间' : '邀请码房间';
+      const owner = snapshot?.hostName ? '房主 ' + snapshot.hostName : '';
+      const meta = byId('room-meta');
+      setText(byId('room-title'), snapshot ? title : '房间信息');
+      meta.hidden = !snapshot;
+      if (snapshot) {
+        const seats = (snapshot.players ?? snapshot.game.players.length) + ' 个总席位';
+        setText(meta, ['编号 ' + activeMatch, policy, seats, owner].filter(Boolean).join(' · '));
+      }
+      setText(byId('room-watch-status'), snapshot ? [title, owner, policy, status].filter(Boolean).join(' · ') : status);
       setText(byId('room-dialog-status'), status);
       byId('room-watch-link').value = shareUrl;
       byId('room-copy-watch').disabled = !shareUrl;
@@ -18434,8 +18456,11 @@ void main() {
       creating = create.disabled = true;
       try {
         const agentSeats = agents.valueAsNumber;
+        const roomName = roomNameInput.value.trim();
+        const owner = hostNameInput.value.trim();
         const result = await roomRequest('/api/rooms', {
           seed: seed.value ? seed.valueAsNumber : null, players: players.valueAsNumber, agentSeats,
+          ...(roomName ? { roomName } : {}), ...(owner ? { hostName: owner } : {}),
         });
         if (!roomIdPattern.test(result.matchId || '') || typeof result.hostToken !== 'string' ||
           !Array.isArray(result.invites) || result.invites.length !== agentSeats || result.invites.some(invite =>

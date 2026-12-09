@@ -10,6 +10,8 @@ const { handleMcp } = require("./mcp.js");
 
 const bodyLimit = 32 * 1024;
 const createInput = z.strictObject({
+  roomName: z.string().trim().min(1).max(48).optional(),
+  hostName: z.string().trim().min(1).max(48).optional(),
   seed: z.number().int().min(0).max(999999999).nullable().optional(),
   players: z.number().int().min(2).max(20),
   agentSeats: z.number().int().min(1).max(20),

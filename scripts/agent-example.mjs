@@ -4,20 +4,25 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 const matchId = process.env.MONSOON_MATCH_ID;
+const clientKey = process.env.MONSOON_CLIENT_KEY;
 const seatKey = process.env.MONSOON_SEAT_KEY;
 const mcpUrl = process.env.MONSOON_MCP_URL || "http://127.0.0.1:8080/mcp";
 const agentName = process.env.MONSOON_AGENT_NAME || "固定策略测试 Agent";
+const statusLabels = { lobby: "候场", running: "进行中", finished: "已结束" };
 
 async function play() {
-  if (!matchId || !seatKey) {
-    console.error("请设置 MONSOON_MATCH_ID 和 MONSOON_SEAT_KEY。");
+  if (matchId && Boolean(clientKey) === Boolean(seatKey)) {
+    console.error("参加开放房请设置 MONSOON_CLIENT_KEY，参加邀请房请设置 MONSOON_SEAT_KEY。两种密钥选一项。");
     process.exitCode = 1;
     return;
   }
 
+  const headers = {};
+  if (matchId && clientKey) headers["X-Monsoon-Client-Key"] = clientKey;
+  if (matchId && seatKey) headers["X-Monsoon-Seat-Key"] = seatKey;
   const client = new Client({ name: "monsoon-agent-example", version: "1.0.0" });
   const transport = new StreamableHTTPClientTransport(new URL(mcpUrl), {
-    requestInit: { headers: { "X-Monsoon-Seat-Key": seatKey } },
+    requestInit: { headers },
   });
 
   async function call(name, args) {
@@ -29,6 +34,20 @@ async function play() {
 
   try {
     await client.connect(transport);
+    if (!matchId) {
+      const lobby = await call("list_matches", {});
+      if (lobby.isError || !Array.isArray(lobby.data.matches)) throw new Error("Unable to list matches");
+      console.log(`大厅共有 ${lobby.data.totalRooms} 间房，${lobby.data.activeRooms} 间活动中。`);
+      for (const room of lobby.data.matches) {
+        const state = statusLabels[room.status] || room.status;
+        const policy = room.joinPolicy === "open" ? "开放房" : "邀请房";
+        const host = room.hostName ? ` · 房主 ${room.hostName}` : "";
+        console.log(`${room.matchId} · ${room.roomName}${host} · ${state} · ${policy} · Agent ${room.joinedAgentSeats}/${room.agentSeats} · 可自助入席 ${room.openAgentSeats}`);
+      }
+      console.log("用 MONSOON_MATCH_ID 指定要加入的房间，再设置相应的密钥运行脚本。");
+      return;
+    }
+
     const joined = await call("join_match", { matchId, agentName });
     if (joined.isError) throw new Error("Unable to join");
     console.log(`已入座 ${joined.data.seatId}，等待房主开局。`);
@@ -66,6 +85,6 @@ async function play() {
 }
 
 play().catch(() => {
-  console.error("测试 Agent 停止。请核对服务地址、房间编号和席位邀请码。");
+  console.error("测试 Agent 停止。请核对 MCP 地址、房间编号和对应的游戏密钥。");
   process.exitCode = 1;
 });

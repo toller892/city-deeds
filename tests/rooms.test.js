@@ -1,6 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const { randomBytes } = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -19,6 +20,45 @@ function roomWithSeats(rooms, { players = 20, agentSeats = 2 } = {}) {
 function code(expected) {
   return error => error.code === expected;
 }
+
+test("lobby lists public room summaries and open rooms admit one seat per client", () => {
+  const rooms = createRooms();
+  assert.deepEqual(rooms.listMatches(), { totalRooms: 0, activeRooms: 0, matches: [] });
+  const [host, guest, extra] = Array.from({ length: 3 }, () => randomBytes(32).toString("base64url"));
+  const inviteRoom = rooms.createMatch({ roomName: "邀请赛", players: 12, agentSeats: 2 });
+  const input = { roomName: "午间试赛", hostName: "Tony", players: 20, agentSeats: 2, seed: 26 };
+  assert.throws(() => rooms.createOpenMatch(input), code("seat_key_required"));
+  const openRoom = rooms.createOpenMatch(input, host);
+  const { matchId } = openRoom;
+  assert.equal(openRoom.hostName, "Tony");
+  assert.equal(openRoom.openAgentSeats, 2);
+  const initialList = rooms.listMatches();
+  assert.equal(initialList.totalRooms, 2);
+  assert.equal(initialList.activeRooms, 2);
+  assert.deepEqual(initialList.matches.map(room => room.roomName), ["午间试赛", "邀请赛"]);
+  assert.equal(initialList.matches[1].joinPolicy, "invite");
+  assert.equal(initialList.matches[1].openAgentSeats, 0);
+  assert.throws(() => rooms.joinMatch({ matchId: inviteRoom.matchId, agentName: "Guest" }, guest), code("seat_forbidden"));
+
+  const first = rooms.joinMatch({ matchId, agentName: "North" }, guest);
+  assert.deepEqual(rooms.joinMatch({ matchId, agentName: "North again" }, guest), first);
+  assert.equal(rooms.matchSummary({ matchId }).openAgentSeats, 1);
+  assert.throws(() => rooms.startOpenMatch({ matchId }, guest), code("host_forbidden"));
+  assert.throws(() => rooms.startOpenMatch({ matchId }, host), code("waiting_for_entrants"));
+  rooms.joinMatch({ matchId, agentName: "South" }, host);
+  assert.throws(() => rooms.joinMatch({ matchId, agentName: "Extra" }, extra), code("no_open_seats"));
+  const started = rooms.startOpenMatch({ matchId }, host);
+  assert.equal(started.status, "running");
+  assert.equal(started.openAgentSeats, 0);
+  assert.deepEqual(started.entrants.map(entry => entry.agentName), ["North", "South"]);
+  assert.deepEqual(rooms.publicState(matchId).entrants, started.entrants);
+  assert.equal(rooms.listMatches().matches[0].matchId, matchId);
+  for (const secret of [host, guest, inviteRoom.hostToken, inviteRoom.invites[0].inviteCode]) {
+    assert.ok(!JSON.stringify(rooms.listMatches()).includes(secret));
+  }
+  rooms.tick();
+  assert.equal(rooms.getTurn({ matchId }, guest).status, "decision");
+});
 
 test("seats are claimed before start and spectator state hides credentials and RNG", () => {
   const rooms = createRooms();

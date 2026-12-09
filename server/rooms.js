@@ -84,13 +84,16 @@ function createRooms({ dataFile, turnTimeoutMs = 20000, clock = Date.now } = {})
   }
 
   function seatFor(room, key) {
-    const digest = credentialHash(key);
-    const seat = room.seats.find(entry => entry.inviteHash === digest);
+    const seat = findSeat(room, credentialHash(key));
     if (!seat) throw new GameError(403, "seat_forbidden", "这个席位密钥无法用于该房间。");
     return seat;
   }
 
-  function createMatch({ seed, players, agentSeats } = {}) {
+  function findSeat(room, digest) {
+    return room.seats.find(seat => (seat.clientHash ?? seat.inviteHash) === digest);
+  }
+
+  function createRoom({ seed, players, agentSeats, roomName, hostName } = {}, hostHash, joinPolicy) {
     if (!Number.isInteger(players) || players < CityGame.rules.minPlayers || players > CityGame.rules.maxPlayers ||
         !Number.isInteger(agentSeats) || agentSeats < 1 || agentSeats > players) {
       throw new GameError(400, "invalid_seats", "房间须有 2–20 个席位，至少邀请 1 名外部 Agent。");
@@ -103,29 +106,82 @@ function createRooms({ dataFile, turnTimeoutMs = 20000, clock = Date.now } = {})
     }
     let matchId;
     do { matchId = randomBytes(9).toString("base64url"); } while (Object.hasOwn(rooms, matchId));
-    const hostToken = randomBytes(32).toString("base64url");
     const game = CityGame.create(seed ?? randomInt(1000000000), players);
-    const invites = game.players.slice(0, agentSeats).map(player => ({
-      seatId: player.id, inviteCode: randomBytes(32).toString("base64url"),
+    const seats = game.players.slice(0, agentSeats).map(player => ({ seatId: player.id, agentName: null }));
+    return {
+      matchId, status: "lobby", game, waiting: null, revision: 0, hostHash, joinPolicy, seats, receipts: {},
+      roomName: displayText(roomName, 48) || `瓜拉湾 ${matchId.slice(-4)}`,
+      hostName: displayText(hostName, 48) || null,
+    };
+  }
+
+  function createMatch(input) {
+    const hostToken = randomBytes(32).toString("base64url");
+    const room = createRoom(input, hash(hostToken), "invite");
+    const invites = room.seats.map(seat => ({
+      seatId: seat.seatId, inviteCode: randomBytes(32).toString("base64url"),
     }));
-    save({
-      matchId, status: "lobby", game, waiting: null, revision: 0,
-      hostHash: hash(hostToken), receipts: {},
-      seats: invites.map(({ seatId, inviteCode }) => ({ seatId, inviteHash: hash(inviteCode), agentName: null })),
-    });
-    return { matchId, hostToken, invites, watchPath: `/?room=${matchId}` };
+    for (const [index, invite] of invites.entries()) room.seats[index].inviteHash = hash(invite.inviteCode);
+    save(room);
+    return { matchId: room.matchId, hostToken, invites, watchPath: watchPath(room.matchId) };
+  }
+
+  function createOpenMatch(input, key) {
+    const room = createRoom(input, credentialHash(key), "open");
+    if (!room.hostName) throw new GameError(400, "invalid_host_name", "请填写房主显示名称。");
+    return summarizeRoom(save(room));
+  }
+
+  function watchPath(matchId) {
+    return `/?room=${matchId}`;
+  }
+
+  function summarizeRoom(room) {
+    const { matchId, status, seats } = room;
+    const joinPolicy = room.joinPolicy ?? "invite";
+    const entrants = seats.map(({ seatId, agentName }) => ({ seatId, agentName, joined: Boolean(agentName) }));
+    const joinedAgentSeats = entrants.filter(entry => entry.joined).length;
+    return {
+      matchId, status, joinPolicy, entrants, joinedAgentSeats,
+      roomName: room.roomName ?? `瓜拉湾 ${matchId.slice(-4)}`,
+      hostName: room.hostName ?? null,
+      players: room.game.players.length, agentSeats: seats.length,
+      openAgentSeats: status === "lobby" && joinPolicy === "open" ? seats.length - joinedAgentSeats : 0,
+      watchPath: watchPath(matchId),
+    };
+  }
+
+  function matchSummary({ matchId } = {}) {
+    return summarizeRoom(find(matchId));
+  }
+
+  function listMatches() {
+    const matches = Object.values(rooms).reverse().map(summarizeRoom);
+    return {
+      totalRooms: matches.length,
+      activeRooms: matches.filter(match => match.status !== "finished").length,
+      matches,
+    };
   }
 
   function publicState(matchId) {
     const room = find(matchId);
-    const { game, status, waiting, revision, seats } = room;
+    const { game, status, waiting, revision } = room;
     const { rng: _rng, ...snapshot } = game;
     return {
-      matchId, status, revision,
+      ...summarizeRoom(room), revision,
       waiting: waiting && { seatId: waiting.seatId, decisionId: waiting.decisionId, deadlineAt: waiting.deadlineAt },
-      entrants: seats.map(({ seatId, agentName }) => ({ seatId, agentName, joined: Boolean(agentName) })),
       game: { ...snapshot, seed: status === "finished" ? game.seed : null },
     };
+  }
+
+  function startOpenMatch({ matchId } = {}, key) {
+    const room = find(matchId);
+    if (room.joinPolicy !== "open") {
+      throw new GameError(409, "browser_host_required", "邀请房由建房网页的房主开局。");
+    }
+    startMatch(matchId, key);
+    return matchSummary({ matchId });
   }
 
   function startMatch(matchId, hostToken) {
@@ -146,13 +202,21 @@ function createRooms({ dataFile, turnTimeoutMs = 20000, clock = Date.now } = {})
 
   function joinMatch({ matchId, agentName } = {}, key) {
     const current = find(matchId);
-    const seat = seatFor(current, key);
+    const digest = credentialHash(key);
+    const assigned = findSeat(current, digest);
     const name = displayText(agentName, 48);
     if (!name) throw new GameError(400, "invalid_agent_name", "请填写 Agent 名称。");
+    if (!assigned && current.joinPolicy !== "open") {
+      throw new GameError(403, "seat_forbidden", "这个房间需要由房主发放的席位邀请码。");
+    }
+    const seat = assigned ?? current.seats.find(entry => !entry.agentName);
+    if (!seat) throw new GameError(409, "no_open_seats", "这个房间的外部 Agent 席位已满。");
     if (!seat.agentName) {
       if (current.status !== "lobby") throw new GameError(409, "match_started", "房间已经开局。");
       const room = structuredClone(current);
-      room.seats.find(entry => entry.seatId === seat.seatId).agentName = name;
+      const claimed = room.seats.find(entry => entry.seatId === seat.seatId);
+      claimed.agentName = name;
+      if (room.joinPolicy === "open") claimed.clientHash = digest;
       event(room, "agent_joined", seat.seatId, `${name} 已入座。`, { agentName: name });
       save(room);
     }
@@ -263,7 +327,10 @@ function createRooms({ dataFile, turnTimeoutMs = 20000, clock = Date.now } = {})
     }
   }
 
-  return { createMatch, publicState, startMatch, joinMatch, getTurn, submitAction, tick };
+  return {
+    createMatch, publicState, startMatch, createOpenMatch, startOpenMatch,
+    listMatches, matchSummary, joinMatch, getTurn, submitAction, tick,
+  };
 }
 
 module.exports = { createRooms, GameError };

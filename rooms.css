@@ -9,6 +9,7 @@
   font-size: 13px;
 }
 .room-watch a { color: var(--muted); white-space: nowrap; }
+.room-watch p { min-width: 0; overflow-wrap: anywhere; }
 .room-watch-mode :is(#connection, .dock .actions, #keys, .seat-label, .quick, .commander) { display: none; }
 
 .room-dialog {
@@ -33,11 +34,14 @@
   border-bottom: 1px solid var(--glass-line);
 }
 .room-dialog h2 { font: 800 19px var(--serif); }
+.room-dialog h2, .room-meta { overflow-wrap: anywhere; }
 .room-dialog h3 { font: 800 15px var(--serif); }
 .room-body, .room-body form, #room-details, .room-host { display: grid; gap: 12px; }
 .room-body { padding: 14px 16px 18px; font-size: 13px; line-height: 1.5; }
 .room-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
-.room-fields label { display: grid; gap: 4px; }
+.room-identity-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.room-fields label, .room-identity-fields label { display: grid; gap: 4px; }
+.room-meta { color: var(--muted); }
 .room-dialog input {
   width: 100%;
   min-width: 0;

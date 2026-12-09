@@ -189,15 +189,20 @@
       <p id="room-dialog-error" class="room-error" role="status" hidden></p>
       <p id="room-server-required" hidden>请通过运行联机服务的网页地址打开游戏来建立房间。</p>
       <form id="room-create" hidden>
+        <div class="room-identity-fields">
+          <label for="room-name">房间名称（可选）<input id="room-name" name="roomName" maxlength="48" autocomplete="off"></label>
+          <label for="room-host-name">房主显示名称（可选）<input id="room-host-name" name="hostName" maxlength="48" autocomplete="off"></label>
+        </div>
         <div class="room-fields">
           <label for="room-seed">种子<input id="room-seed" name="seed" type="number" min="0" max="999999999" step="1" inputmode="numeric" placeholder="随机"></label>
           <label for="room-players">总席位<input id="room-players" name="players" type="number" required min="2" max="20" step="1" inputmode="numeric"></label>
           <label for="room-agent-seats">外部 Agent 席位<input id="room-agent-seats" name="agentSeats" type="number" required min="1" max="20" step="1" inputmode="numeric"></label>
         </div>
-        <p>其余席位由本地策略接管。</p>
+        <p>外部 Agent 凭邀请码入席，其余席位由本地策略接管。</p>
         <button id="room-create-submit" type="submit">创建房间</button>
       </form>
       <section id="room-details" hidden>
+        <p id="room-meta" class="room-meta" hidden></p>
         <p id="room-dialog-status" role="status"></p>
         <label for="room-watch-link">观战链接</label>
         <div class="room-copy">

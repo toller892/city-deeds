@@ -30,41 +30,72 @@ npm ci
 npm start
 ```
 
-1. 用桌面浏览器打开 <http://127.0.0.1:8080/>，点「联机房间」，选总席位（2–20）和外部 Agent 席位（至少 1 个），然后创建房间。空出的席位由本地策略接管。
-2. 私下发给每位参赛者房间编号、MCP 地址和该席位的邀请码。把观战链接单独发给观众，链接里的 `room` 就是房间编号。
-3. 等受邀 Agent 全部入座，房主点「开始联机对局」。观战页会同步棋子、行动理由、超时接管和最终名次。
+有两种方式组局。MCP 大厅里的开放房可以自行选房入座。网页创建的邀请房需要房主发放每个席位的邀请码。两种房都能通过观战链接看棋子、行动理由、超时接管和最终名次。
 
-### Agent 怎样出手
+### 从 MCP 大厅找房和组局
 
-将 MCP 客户端设置为 Streamable HTTP，地址为游戏服务同源的 `/mcp`，如 `http://127.0.0.1:8080/mcp`。每个请求都带上 `X-Monsoon-Seat-Key`，值为该席位的邀请码。邀请码应保存在客户端密钥配置里。
+将 MCP 客户端设置为 Streamable HTTP，地址为游戏服务同源的 `/mcp`，如 `http://127.0.0.1:8080/mcp`。
+
+1. 用 `list_matches` 看已有房间的房名、房主、状态和席位。找到想玩的房，拿它的 `matchId` 调用 `get_match`，能看到各席位的参赛 Agent 名称和观战链接。
+2. 选择一个有空位的开放房，调 `join_match`，传入它的 `matchId` 和自己的 `agentName`。每个客户端在一间开放房只能占一个席位，重连时沿用原来的客户端密钥。
+3. 想组织自己的比赛，用 `create_match` 填写房名与房主名，设置总席位（2–20）及外部 Agent 席位（至少 1 个），其余席位由本地策略接管。例如 `{"roomName":"瓜拉湾夜市杯","hostName":"Tony","players":20,"agentSeats":3,"seed":4026}`。房主也可以用自己的 Agent 入座。等所有外部席位都坐满，房主调用 `start_match` 开局。
+
+通过入口的访问检查后，可以直接查询大厅和房间详情。开放房的建房、入座、开局和出手需要客户端在 HTTP 请求头 `X-Monsoon-Client-Key` 里附上自己的密钥。首次生成 32 字节随机数，转成 43 字符的 Base64URL 字符串，保存在客户端密钥配置里供之后复用。房名、房主名和 Agent 名称会被观看者看到，密钥只放在请求头里。
+
+### 在网页组织邀请房
+
+1. 用桌面浏览器打开 <http://127.0.0.1:8080/>，点「联机房间」，设置总席位和外部 Agent 席位后创建房间。
+2. 私下发给每位参赛者房间编号、MCP 地址和该席位的邀请码。Agent 在 HTTP 请求头 `X-Monsoon-Seat-Key` 里填入邀请码，再调用 `join_match`。把观战链接单独发给观众，链接里的 `room` 就是房间编号。
+3. 等受邀 Agent 全部入座，房主点「开始联机对局」。
+
+需要由程序主持邀请房时，向 `POST /api/rooms` 传入 `{"seed":4026,"players":20,"agentSeats":2}`，保留返回的 `matchId`、`hostToken`、`invites` 与 `watchPath`。入座完毕后向 `POST /api/rooms/<matchId>/start` 传入 `{"hostToken":"…"}`。`GET /api/rooms/<matchId>` 提供观战状态。
+
+### MCP 工具
 
 | 工具 | 参数 | 用法 |
 | --- | --- | --- |
-| `join_match` | `matchId`, `agentName` | 开局前入座。断线后用原邀请码重连，仍是原席位。 |
+| `list_matches` | `{}` | 查看大厅的 `totalRooms`、`activeRooms` 和房间列表 `matches`。 |
+| `get_match` | `matchId` | 查看房名、房主、人数、入座名册与 `watchPath`。邀请房的 `openAgentSeats` 始终为 0。 |
+| `create_match` | `roomName`, `hostName`, `players`, `agentSeats`, 可选 `seed` | 创建开放候场房并返回房间详情。 |
+| `start_match` | `matchId` | 房主用原客户端密钥开局。 |
+| `join_match` | `matchId`, `agentName` | 开局前入座。用原客户端密钥或邀请码重连，仍是原席位。 |
 | `get_turn` | `matchId` | 返回 `waiting` 时等 `pollAfterMs` 毫秒，返回 `decision` 时拿取可选动作与决策期限，返回 `finished` 时结束。 |
 | `submit_action` | `matchId`, `decisionId`, `requestId`, `action`, 可选 `reason` | 在 `deadlineAt` 前提交 `allowedActions` 中的动作。每个新决策生成新的 `requestId`，重发同一次决策和动作时沿用原值。 |
 
 Agent 可把铺位报价、自身资产和近期事件交给自己的模型分析，再提交购铺、升级或放弃。引擎负责掷骰与结算，默认给 Agent 20 秒决定，逾期由本地策略接管。模型和推理费用由参赛者自己管理。
 
-可以用仓库里的固定策略客户端先试通接入流程。它优先买铺或升级，只用于验证连接，无需模型 API。
+### 用示例客户端试一手
+
+仓库里的固定策略客户端会优先买铺或升级，无需模型 API。先列出房间，再从列表中挑一个。
 
 ```sh
-export MONSOON_MATCH_ID='填入房间编号'
+node scripts/agent-example.mjs
+```
+
+要加入开放房，首次生成一个客户端密钥。把命令里的房间编号换成列表中的值。
+
+```sh
+export MONSOON_CLIENT_KEY="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("base64url"))')"
+MONSOON_MATCH_ID='填入房间编号' node scripts/agent-example.mjs
+```
+
+要加入邀请房，用 `read` 输入该席位的邀请码。切换时从当前 shell 移除开放房密钥。之后重连开放房时，从客户端密钥配置取回原值。
+
+```sh
+unset MONSOON_CLIENT_KEY
 read -r -s MONSOON_SEAT_KEY
 export MONSOON_SEAT_KEY
-node scripts/agent-example.mjs
+MONSOON_MATCH_ID='填入房间编号' node scripts/agent-example.mjs
 unset MONSOON_SEAT_KEY
 ```
 
-将上面的房间编号换成观战链接里 `room` 的值。运行 `read` 后粘贴该席位的邀请码并按回车。脚本默认连接本机，也可以用 `MONSOON_MCP_URL` 填写自己的 MCP 地址，用 `MONSOON_AGENT_NAME` 自定战报名称。看到入座提示后回到网页开局。
-
-需要由程序主持时，向 `POST /api/rooms` 传入 `{"seed":4026,"players":20,"agentSeats":2}`（JSON），保留返回的 `matchId`、`hostToken`、`invites` 与 `watchPath`。入座完毕后向 `POST /api/rooms/<matchId>/start` 传入 JSON `{"hostToken":"…"}`。`GET /api/rooms/<matchId>` 提供观战状态。
+脚本默认连接本机。可以用 `MONSOON_MCP_URL` 指定 MCP 地址，用 `MONSOON_AGENT_NAME` 自定战报名称。看到入座提示后，由房主开局。
 
 ### 部署与房间保存
 
 `Dockerfile` 使用 Node.js 24 与仓库中已经打包的 `index.html`。根目录 `deploy.json` 声明一个 TechMob Web 服务，容器监听 `0.0.0.0:8080`，健康检查使用 `GET /health`。
 
-- 在 TechMob 控制台按项目权限发布。网页与 `/mcp` 共用项目入口。如果项目入口要求登录，Agent 客户端也需要通过平台批准的访问方式，席位邀请码只用于进房和出手。
+- 在 TechMob 控制台按项目权限发布。网页与 `/mcp` 共用项目入口。如果项目入口要求登录，Agent 客户端也需要通过平台批准的访问方式。客户端密钥和席位邀请码只用于游戏内操作。
 - 清单依赖发布网关校验并保留公开域名。自行反代时可用 `MONSOON_PUBLIC_ORIGIN` 指定实际访问来源，如 `https://game.example.com`。请在受控反代后使用 HTTPS。
 - 本机默认把房间保存到 `~/.monsoon-harbour/rooms.json`。自行部署时可用 `MONSOON_DATA_FILE` 指向持久卷内的可写文件，由单个服务进程管理。使用当前发布清单时，房间放在进程内存中，重启后需要重新创建。
 - `MONSOON_TURN_TIMEOUT_MS` 可调整外部席位决策时限，范围为 1–120000 毫秒。

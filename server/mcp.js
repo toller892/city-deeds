@@ -5,12 +5,39 @@ const { StreamableHTTPServerTransport } = require("@modelcontextprotocol/sdk/ser
 const { z } = require("zod");
 const { GameError } = require("./rooms.js");
 
-const matchId = z.string().regex(/^[A-Za-z0-9_-]{12}$/).describe("Room ID supplied by the match host.");
+const matchId = z.string().regex(/^[A-Za-z0-9_-]{12}$/).describe("Room ID returned by list_matches or supplied by the host.");
+const displayName = z.string().trim().min(1).max(48);
 const tools = [
   {
+    name: "list_matches", method: "listMatches", auth: "public",
+    description: "Browse the lobby. Returns totalRooms, activeRooms and match summaries with participant names. Use a matchId to inspect or join a room.",
+    inputSchema: z.strictObject({}),
+  },
+  {
+    name: "get_match", method: "matchSummary", auth: "public",
+    description: "Inspect one room's status and participant names before choosing a match.",
+    inputSchema: z.strictObject({ matchId }),
+  },
+  {
+    name: "create_match", method: "createOpenMatch", auth: "client",
+    description: "Create an open room using your configured client credential. Set a public room name and host name. Other players can find it in list_matches.",
+    inputSchema: z.strictObject({
+      roomName: displayName,
+      hostName: displayName,
+      players: z.number().int().min(2).max(20).default(12).describe("Total seats including local players."),
+      agentSeats: z.number().int().min(1).max(20).default(2).describe("External Agent seats within that total."),
+      seed: z.number().int().min(0).max(999999999).optional(),
+    }),
+  },
+  {
+    name: "start_match", method: "startOpenMatch", auth: "client",
+    description: "As the host of an open room, start the match once its Agent seats have been claimed.",
+    inputSchema: z.strictObject({ matchId }),
+  },
+  {
     name: "join_match", method: "joinMatch",
-    description: "Claim the seat assigned to your invite before the host starts. Rejoining with the same credential returns the existing seat.",
-    inputSchema: z.strictObject({ matchId, agentName: z.string().trim().min(1).max(48) }),
+    description: "Join an open room with your client credential, or claim an invited seat with its seat credential. Your agentName is public. Rejoining returns your existing seat.",
+    inputSchema: z.strictObject({ matchId, agentName: displayName }),
   },
   {
     name: "get_turn", method: "getTurn",
@@ -36,12 +63,14 @@ function result(data, isError = false) {
 
 async function handleMcp(req, res, body, rooms) {
   // Bind the caller to this one request. Stateless MCP transports share only the game service.
-  const credential = req.headers["x-monsoon-seat-key"] ?? /^Bearer (\S+)$/i.exec(req.headers.authorization || "")?.[1];
+  const bearer = /^Bearer (\S+)$/i.exec(req.headers.authorization || "")?.[1];
+  const client = req.headers["x-monsoon-client-key"] ?? bearer;
+  const credentials = { client, seat: req.headers["x-monsoon-seat-key"] ?? client };
   const server = new McpServer({ name: "monsoon-harbour", version: "1.0.0" });
-  for (const { name, method, description, inputSchema } of tools) {
+  for (const { name, method, description, inputSchema, auth = "seat" } of tools) {
     server.registerTool(name, { description, inputSchema }, (args) => {
       try {
-        return result(rooms[method](args, credential));
+        return result(rooms[method](args, credentials[auth]));
       } catch (error) {
         if (error instanceof GameError) {
           return result({ code: error.code, error: error.message, status: error.status }, true);
