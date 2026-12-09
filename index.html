@@ -785,6 +785,12 @@ body.is-scenic .playfield { grid-template-columns: 18vw minmax(0, 1fr) 18vw; }
 }
 .watch-history button:hover { background: #425e68; color: #fff9d9; }
 .watch-turn[hidden], .watch-result strong[hidden] { display: none; }
+.watch-turn[data-source="fallback"] .watch-result b { background: #e8846b; color: #231414; }
+.watch-turn[data-source="external-agent"] .watch-result b { background: #7fd8c4; color: #122426; }
+.ledger-agent-stats { padding: 4px 7px; font-size: 11.5px; color: var(--leaf); background: rgba(47, 154, 150, 0.16); border-left: 3px solid var(--sea); }
+.ledger-agent-stats.has-fallback { color: var(--loss); background: rgba(232, 132, 107, 0.14); border-left-color: var(--loss); }
+#logs li.is-fallback { opacity: 1; background: rgba(232, 132, 107, 0.12); }
+#logs li.is-agent { background: rgba(127, 216, 196, 0.08); }
 
 .watch-summary { margin: 0; color: #e4decc; font-size: 11.5px; line-height: 1.2; }
 .watch-summary[hidden] { display: none; }
@@ -1184,11 +1190,11 @@ body.kraken-full .kraken-panel {
 .room-dialog h3 { font: 800 15px var(--serif); }
 .room-body, .room-body form, #room-details, .room-host { display: grid; gap: 12px; }
 .room-body { padding: 14px 16px 18px; font-size: 13px; line-height: 1.5; }
-.room-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
+.room-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
 .room-identity-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
 .room-fields label, .room-identity-fields label { display: grid; gap: 4px; }
 .room-meta { color: var(--muted); }
-.room-dialog input {
+.room-dialog input, .room-dialog select {
   width: 100%;
   min-width: 0;
   height: 32px;
@@ -1197,6 +1203,16 @@ body.kraken-full .kraken-panel {
   background: #141c22;
   color: var(--ink);
 }
+.room-auth-note {
+  padding: 7px 9px;
+  background: rgba(18, 30, 38, 0.72);
+  border-left: 3px solid var(--sea);
+  color: var(--muted);
+  font-size: 12px;
+}
+.room-auth-note strong { color: var(--ink); }
+.room-entrant-stats { font: 700 11.5px var(--mono); color: var(--leaf); }
+.room-entrant-stats.is-fallback-warn { color: var(--loss); }
 .room-copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px; }
 .room-dialog button {
   min-height: 30px;
@@ -1418,8 +1434,15 @@ body.kraken-full .kraken-panel {
           <label for="room-seed">种子<input id="room-seed" name="seed" type="number" min="0" max="999999999" step="1" inputmode="numeric" placeholder="随机"></label>
           <label for="room-players">总席位<input id="room-players" name="players" type="number" required min="2" max="20" step="1" inputmode="numeric"></label>
           <label for="room-agent-seats">外部 Agent 席位<input id="room-agent-seats" name="agentSeats" type="number" required min="1" max="20" step="1" inputmode="numeric"></label>
+          <label for="room-timeout">单手思考时限
+            <select id="room-timeout" name="turnTimeoutSec">
+              <option value="20">20 秒（快棋）</option>
+              <option value="60" selected>60 秒（标准）</option>
+              <option value="120">120 秒（慢棋）</option>
+            </select>
+          </label>
         </div>
-        <p>外部 Agent 凭邀请码入席，其余席位由本地策略接管。</p>
+        <p>外部 Agent 凭邀请码入席，其余席位由本地策略接管。建议给对话型 Agent 选 60 秒或 120 秒。</p>
         <button id="room-create-submit" type="submit">创建房间</button>
       </form>
       <section id="room-details" hidden>
@@ -1432,8 +1455,9 @@ body.kraken-full .kraken-panel {
         </div>
         <ul id="room-entrants" class="room-entrants" aria-label="外部 Agent 入席状态"></ul>
         <section id="room-host" class="room-host" aria-labelledby="room-invites-title" hidden>
-          <h3 id="room-invites-title">席位邀请码</h3>
-          <p>把每个邀请码单独发给对应的 Agent。Agent 连接 MCP 地址时将邀请码作为 <code>X-Monsoon-Seat-Key</code> 请求头，然后调用 <code>join_match</code>，传入房间编号和 Agent 名称。</p>
+          <h3 id="room-invites-title">席位邀请码与接入提示</h3>
+          <p class="room-auth-note"><strong>两层凭证说明：</strong>若站点开启了公司账号登录，请先通过登录态解决“能不能访问游戏”（例如在已登录的浏览器会话中发出请求，或使用平台批准的接入方式）；再将下方席位邀请码作为 <code>X-Monsoon-Seat-Key</code> 请求头调用 <code>join_match</code>，解决“进房后坐哪一席”。</p>
+          <p class="room-auth-note"><strong>入席后守回合：</strong>入席后请持续循环调用 <code>get_turn</code>（默认长轮询等待 25 秒），返回 <code>waiting</code> 时继续调用不要中止，返回 <code>decision</code> 时立刻调用 <code>submit_action</code>，直到 <code>finished</code>。</p>
           <label for="room-mcp-url">MCP 地址</label>
           <div class="room-copy">
             <input id="room-mcp-url" readonly>
@@ -16791,11 +16815,16 @@ void main() {
   };
 
   function action(event) {
-    const [label, priority, direction] = outcomes[event.type];
+    const [baseLabel, priority, direction] = outcomes[event.type];
     const data = event.data || {};
     const value = direction ? data.paid ?? data.amount : null;
     const signed = Number.isFinite(value) ? (data.paid !== undefined ? -1 : direction) * Math.abs(value) : null;
-    return { label: event.type === 'event' && signed < 0 ? '市讯支出' : label, priority, signed };
+    let label = event.type === 'event' && signed < 0 ? '市讯支出' : baseLabel;
+    if (['buy', 'upgrade', 'pass'].includes(event.type)) {
+      if (data.source === 'fallback') label = '超时代走 · ' + label;
+      else if (data.source === 'external-agent') label = 'Agent · ' + label;
+    }
+    return { label, priority, signed, source: data.source || '' };
   }
 
   function mount({ root, actor, route, status, detail, delta, summary, history, onLocate, afterWalk, onLanding }) {
@@ -16817,6 +16846,7 @@ void main() {
       summary.textContent = other?.event.text ?? '';
       status.textContent = primary?.label ?? (turn.landed ? (turn.pending ? '等待经营决定' : '抵达') : '正在走格');
       root.dataset.phase = primary?.event.type ?? (turn.landed ? 'arrive' : 'walk');
+      root.dataset.source = primary?.source || '';
       detail.textContent = primary ? primary.event.text : turn.landed && turn.pending ? turn.pending : turn.destination;
       delta.hidden = primary?.signed == null;
       if (!delta.hidden) {
@@ -17925,18 +17955,31 @@ void main() {
         holdings.append(button);
       }
       if (!owned.length) holdings.append(element('span', 'stat-label', '尚无铺位'));
+      let agentHits = 0;
+      let fallbackHits = 0;
+      for (const entry of logs) {
+        if (entry.player !== player.id) continue;
+        if (entry.data?.source === 'external-agent') agentHits += 1;
+        else if (entry.data?.source === 'fallback') fallbackHits += 1;
+      }
+      const agentSummary = (agentHits + fallbackHits > 0)
+        ? element('p', 'ledger-agent-stats' + (fallbackHits ? ' has-fallback' : ''),
+          '外部 Agent 决策：主动 ' + agentHits + ' 次 · 超时代走 ' + fallbackHits + ' 次')
+        : null;
       const recent = element('ol', 'recent');
       let found = 0;
       for (let i = logs.length - 1; i >= 0 && found < 6 && i >= logs.length - 600; i--) {
         const log = logs[i];
         if (log.player !== player.id || quietTypes.has(log.type) && log.type !== 'fallback') continue;
         const li = element('li');
-        li.append(element('small', '', '轮' + number(log.round)), element('span', '', log.text));
+        const tag = log.data?.source === 'fallback' || log.type === 'fallback' ? '[超时代走] '
+          : log.data?.source === 'external-agent' ? '[Agent] ' : '';
+        li.append(element('small', '', '轮' + number(log.round)), element('span', '', tag + log.text));
         recent.append(li);
         found += 1;
       }
       if (!found) recent.append(element('li', '', '尚无行动'));
-      body.replaceChildren(statusLine, stats, element('h3', '', '船期货单'), order, element('h3', '', '货舱'), cargo, commander,
+      body.replaceChildren(statusLine, ...(agentSummary ? [agentSummary] : []), stats, element('h3', '', '船期货单'), order, element('h3', '', '货舱'), cargo, commander,
         element('h3', '', '名下铺位'), holdings, element('h3', '', '最近几手'), recent);
     }
 
@@ -18031,8 +18074,11 @@ void main() {
     }
 
     function logItem(log) {
-      const li = colors(element('li', 'log-' + log.type + (quietTypes.has(log.type) ? ' log-model' : '') + (majorTypes.has(log.type) ? ' is-major' : '')), traders[log.player] ? log.player : null);
-      li.append(element('small', '', '轮' + number(log.round) + ' #' + log.sequence), element('span', 'log-text', log.text));
+      const isFallback = log.type === 'fallback' || log.data?.source === 'fallback';
+      const isAgent = log.data?.source === 'external-agent';
+      const li = colors(element('li', 'log-' + log.type + (quietTypes.has(log.type) ? ' log-model' : '') + (majorTypes.has(log.type) ? ' is-major' : '') + (isFallback ? ' is-fallback' : '') + (isAgent ? ' is-agent' : '')), traders[log.player] ? log.player : null);
+      const prefix = isFallback && log.type !== 'fallback' ? '[超时代走] ' : isAgent ? '[Agent] ' : '';
+      li.append(element('small', '', '轮' + number(log.round) + ' #' + log.sequence), element('span', 'log-text', prefix + log.text));
       return li;
     }
 
@@ -18248,6 +18294,7 @@ void main() {
     const seed = byId('room-seed');
     const players = byId('room-players');
     const agents = byId('room-agent-seats');
+    const timeoutSelect = byId('room-timeout');
     const details = byId('room-details');
     const entrantList = byId('room-entrants');
     const hostPanel = byId('room-host');
@@ -18315,7 +18362,8 @@ void main() {
       meta.hidden = !snapshot;
       if (snapshot) {
         const seats = (snapshot.players ?? snapshot.game.players.length) + ' 个总席位';
-        setText(meta, ['编号 ' + activeMatch, policy, seats, owner].filter(Boolean).join(' · '));
+        const limit = snapshot.turnTimeoutSec ? '单手限时 ' + snapshot.turnTimeoutSec + ' 秒' : '';
+        setText(meta, ['编号 ' + activeMatch, policy, seats, limit, owner].filter(Boolean).join(' · '));
       }
       setText(byId('room-watch-status'), snapshot ? [title, owner, policy, status].filter(Boolean).join(' · ') : status);
       setText(byId('room-dialog-status'), status);
@@ -18323,12 +18371,20 @@ void main() {
       byId('room-copy-watch').disabled = !shareUrl;
       hostPanel.hidden = !host || snapshot?.status === 'closed';
       const entrants = snapshot?.entrants ?? [];
-      const key = JSON.stringify(entrants);
+      const key = JSON.stringify([snapshot?.status, entrants]);
       if (key !== entrantsKey) {
         entrantsKey = key;
         entrantList.replaceChildren(...entrants.map(entrant => {
           const row = document.createElement('li');
-          row.textContent = seatName(entrant.seatId) + ' · ' + (entrant.joined ? entrant.agentName || '已入席' : '等待入席');
+          const nameText = seatName(entrant.seatId) + ' · ' + (entrant.joined ? entrant.agentName || '已入席' : '等待入席');
+          row.append(document.createTextNode(nameText));
+          const stats = entrant.decisions;
+          if (stats && (stats.total > 0 || snapshot?.status === 'running' || snapshot?.status === 'finished')) {
+            const badge = document.createElement('span');
+            badge.className = 'room-entrant-stats' + (stats.fallback > 0 ? ' is-fallback-warn' : '');
+            badge.textContent = ' · 主动 ' + stats.agent + ' / 超时 ' + stats.fallback;
+            row.append(badge);
+          }
           return row;
         }));
       }
@@ -18467,8 +18523,10 @@ void main() {
         const agentSeats = agents.valueAsNumber;
         const roomName = roomNameInput.value.trim();
         const owner = hostNameInput.value.trim();
+        const turnTimeoutSec = timeoutSelect ? Number(timeoutSelect.value) : undefined;
         const result = await roomRequest('/api/rooms', {
           seed: seed.value ? seed.valueAsNumber : null, players: players.valueAsNumber, agentSeats,
+          ...(Number.isInteger(turnTimeoutSec) ? { turnTimeoutSec } : {}),
           ...(roomName ? { roomName } : {}), ...(owner ? { hostName: owner } : {}),
         });
         if (!roomIdPattern.test(result.matchId || '') || typeof result.hostToken !== 'string' ||

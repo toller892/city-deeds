@@ -777,6 +777,12 @@ body.is-scenic .playfield { grid-template-columns: 18vw minmax(0, 1fr) 18vw; }
 }
 .watch-history button:hover { background: #425e68; color: #fff9d9; }
 .watch-turn[hidden], .watch-result strong[hidden] { display: none; }
+.watch-turn[data-source="fallback"] .watch-result b { background: #e8846b; color: #231414; }
+.watch-turn[data-source="external-agent"] .watch-result b { background: #7fd8c4; color: #122426; }
+.ledger-agent-stats { padding: 4px 7px; font-size: 11.5px; color: var(--leaf); background: rgba(47, 154, 150, 0.16); border-left: 3px solid var(--sea); }
+.ledger-agent-stats.has-fallback { color: var(--loss); background: rgba(232, 132, 107, 0.14); border-left-color: var(--loss); }
+#logs li.is-fallback { opacity: 1; background: rgba(232, 132, 107, 0.12); }
+#logs li.is-agent { background: rgba(127, 216, 196, 0.08); }
 
 .watch-summary { margin: 0; color: #e4decc; font-size: 11.5px; line-height: 1.2; }
 .watch-summary[hidden] { display: none; }

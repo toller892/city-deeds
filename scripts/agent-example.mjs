@@ -8,6 +8,8 @@ const clientKey = process.env.MONSOON_CLIENT_KEY;
 const seatKey = process.env.MONSOON_SEAT_KEY;
 const mcpUrl = process.env.MONSOON_MCP_URL || "http://127.0.0.1:8080/mcp";
 const agentName = process.env.MONSOON_AGENT_NAME || "固定策略测试 Agent";
+const waitMs = Number.isInteger(Number(process.env.MONSOON_WAIT_MS)) ? Number(process.env.MONSOON_WAIT_MS) : 25000;
+const authCookie = process.env.MONSOON_AUTH_COOKIE;
 const statusLabels = { lobby: "候场", running: "进行中", finished: "已结束" };
 
 async function play() {
@@ -18,6 +20,7 @@ async function play() {
   }
 
   const headers = {};
+  if (authCookie) headers.Cookie = authCookie;
   if (matchId && clientKey) headers["X-Monsoon-Client-Key"] = clientKey;
   if (matchId && seatKey) headers["X-Monsoon-Seat-Key"] = seatKey;
   const client = new Client({ name: "monsoon-agent-example", version: "1.0.0" });
@@ -53,7 +56,7 @@ async function play() {
     console.log(`已入座 ${joined.data.seatId}，等待房主开局。`);
 
     for (;;) {
-      const turn = await call("get_turn", { matchId });
+      const turn = await call("get_turn", { matchId, waitMs });
       if (turn.isError) throw new Error("Unable to read turn");
       const { status, decisionId, allowedActions, pollAfterMs } = turn.data;
       if (status === "finished") {
@@ -61,7 +64,7 @@ async function play() {
         return;
       }
       if (status === "waiting") {
-        await delay(pollAfterMs);
+        if (waitMs === 0) await delay(pollAfterMs || 900);
         continue;
       }
       if (status !== "decision") throw new Error("Unexpected turn status");
@@ -84,7 +87,8 @@ async function play() {
   }
 }
 
-play().catch(() => {
-  console.error("测试 Agent 停止。请核对 MCP 地址、房间编号和对应的游戏密钥。");
+play().catch((error) => {
+  console.error("测试 Agent 停止。请核对 MCP 地址、网关访问登录态（如站点开启了公司账号登录）以及房间编号和游戏密钥。");
+  if (error?.message) console.error("错误详情:", error.message);
   process.exitCode = 1;
 });

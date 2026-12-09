@@ -22,7 +22,8 @@
       "env": {
         "HOST": "0.0.0.0",
         "PORT": "8080",
-        "MONSOON_TRUST_PUBLISH_PROXY": "1"
+        "MONSOON_TRUST_PUBLISH_PROXY": "1",
+        "MONSOON_TURN_TIMEOUT_MS": "60000"
       }
     }
   ]

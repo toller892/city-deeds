@@ -12,11 +12,16 @@
   };
 
   function action(event) {
-    const [label, priority, direction] = outcomes[event.type];
+    const [baseLabel, priority, direction] = outcomes[event.type];
     const data = event.data || {};
     const value = direction ? data.paid ?? data.amount : null;
     const signed = Number.isFinite(value) ? (data.paid !== undefined ? -1 : direction) * Math.abs(value) : null;
-    return { label: event.type === 'event' && signed < 0 ? '市讯支出' : label, priority, signed };
+    let label = event.type === 'event' && signed < 0 ? '市讯支出' : baseLabel;
+    if (['buy', 'upgrade', 'pass'].includes(event.type)) {
+      if (data.source === 'fallback') label = '超时代走 · ' + label;
+      else if (data.source === 'external-agent') label = 'Agent · ' + label;
+    }
+    return { label, priority, signed, source: data.source || '' };
   }
 
   function mount({ root, actor, route, status, detail, delta, summary, history, onLocate, afterWalk, onLanding }) {
@@ -38,6 +43,7 @@
       summary.textContent = other?.event.text ?? '';
       status.textContent = primary?.label ?? (turn.landed ? (turn.pending ? '等待经营决定' : '抵达') : '正在走格');
       root.dataset.phase = primary?.event.type ?? (turn.landed ? 'arrive' : 'walk');
+      root.dataset.source = primary?.source || '';
       detail.textContent = primary ? primary.event.text : turn.landed && turn.pending ? turn.pending : turn.destination;
       delta.hidden = primary?.signed == null;
       if (!delta.hidden) {

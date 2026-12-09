@@ -37,6 +37,7 @@
     const seed = byId('room-seed');
     const players = byId('room-players');
     const agents = byId('room-agent-seats');
+    const timeoutSelect = byId('room-timeout');
     const details = byId('room-details');
     const entrantList = byId('room-entrants');
     const hostPanel = byId('room-host');
@@ -104,7 +105,8 @@
       meta.hidden = !snapshot;
       if (snapshot) {
         const seats = (snapshot.players ?? snapshot.game.players.length) + ' 个总席位';
-        setText(meta, ['编号 ' + activeMatch, policy, seats, owner].filter(Boolean).join(' · '));
+        const limit = snapshot.turnTimeoutSec ? '单手限时 ' + snapshot.turnTimeoutSec + ' 秒' : '';
+        setText(meta, ['编号 ' + activeMatch, policy, seats, limit, owner].filter(Boolean).join(' · '));
       }
       setText(byId('room-watch-status'), snapshot ? [title, owner, policy, status].filter(Boolean).join(' · ') : status);
       setText(byId('room-dialog-status'), status);
@@ -112,12 +114,20 @@
       byId('room-copy-watch').disabled = !shareUrl;
       hostPanel.hidden = !host || snapshot?.status === 'closed';
       const entrants = snapshot?.entrants ?? [];
-      const key = JSON.stringify(entrants);
+      const key = JSON.stringify([snapshot?.status, entrants]);
       if (key !== entrantsKey) {
         entrantsKey = key;
         entrantList.replaceChildren(...entrants.map(entrant => {
           const row = document.createElement('li');
-          row.textContent = seatName(entrant.seatId) + ' · ' + (entrant.joined ? entrant.agentName || '已入席' : '等待入席');
+          const nameText = seatName(entrant.seatId) + ' · ' + (entrant.joined ? entrant.agentName || '已入席' : '等待入席');
+          row.append(document.createTextNode(nameText));
+          const stats = entrant.decisions;
+          if (stats && (stats.total > 0 || snapshot?.status === 'running' || snapshot?.status === 'finished')) {
+            const badge = document.createElement('span');
+            badge.className = 'room-entrant-stats' + (stats.fallback > 0 ? ' is-fallback-warn' : '');
+            badge.textContent = ' · 主动 ' + stats.agent + ' / 超时 ' + stats.fallback;
+            row.append(badge);
+          }
           return row;
         }));
       }
@@ -256,8 +266,10 @@
         const agentSeats = agents.valueAsNumber;
         const roomName = roomNameInput.value.trim();
         const owner = hostNameInput.value.trim();
+        const turnTimeoutSec = timeoutSelect ? Number(timeoutSelect.value) : undefined;
         const result = await roomRequest('/api/rooms', {
           seed: seed.value ? seed.valueAsNumber : null, players: players.valueAsNumber, agentSeats,
+          ...(Number.isInteger(turnTimeoutSec) ? { turnTimeoutSec } : {}),
           ...(roomName ? { roomName } : {}), ...(owner ? { hostName: owner } : {}),
         });
         if (!roomIdPattern.test(result.matchId || '') || typeof result.hostToken !== 'string' ||

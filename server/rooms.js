@@ -61,11 +61,22 @@ function event(room, type, player, text, data = {}, decisionId) {
   room.game.events.push({ type, round, turn, player, text, data, ...(decisionId ? { decisionId } : {}) });
 }
 
-function createRooms({ dataFile, turnTimeoutMs = 20000, clock = Date.now } = {}) {
-  if (!Number.isSafeInteger(turnTimeoutMs) || turnTimeoutMs < 1 || turnTimeoutMs > 120000) {
-    throw new RangeError("turnTimeoutMs must be an integer between 1 and 120000");
+function createRooms({ dataFile, turnTimeoutMs = 60000, clock = Date.now } = {}) {
+  if (!Number.isSafeInteger(turnTimeoutMs) || turnTimeoutMs < 1 || turnTimeoutMs > 300000) {
+    throw new RangeError("turnTimeoutMs must be an integer between 1 and 300000");
   }
   let rooms = readStore(dataFile);
+  const waiters = new Map();
+
+  function notify(matchId) {
+    const group = waiters.get(matchId);
+    if (!group || !group.size) return;
+    for (const wake of [...group]) wake();
+  }
+
+  function roomTimeoutMs(room) {
+    return Number.isSafeInteger(room?.turnTimeoutMs) && room.turnTimeoutMs >= 1 ? room.turnTimeoutMs : turnTimeoutMs;
+  }
 
   // Commit the state and accepted-action receipt together before serving either to clients.
   function save(room) {
@@ -80,6 +91,7 @@ function createRooms({ dataFile, turnTimeoutMs = 20000, clock = Date.now } = {})
     next[room.matchId] = room;
     writeStore(dataFile, next);
     rooms = next;
+    notify(room.matchId);
     return room;
   }
 
@@ -100,13 +112,16 @@ function createRooms({ dataFile, turnTimeoutMs = 20000, clock = Date.now } = {})
     return room.seats.find(seat => (seat.clientHash ?? seat.inviteHash) === digest);
   }
 
-  function createRoom({ seed, players, agentSeats, roomName, hostName } = {}, hostHash, joinPolicy) {
+  function createRoom({ seed, players, agentSeats, roomName, hostName, turnTimeoutSec } = {}, hostHash, joinPolicy) {
     if (!Number.isInteger(players) || players < CityGame.rules.minPlayers || players > CityGame.rules.maxPlayers ||
         !Number.isInteger(agentSeats) || agentSeats < 1 || agentSeats > players) {
       throw new GameError(400, "invalid_seats", "房间须有 2–20 个席位，至少邀请 1 名外部 Agent。");
     }
     if (seed != null && (!Number.isSafeInteger(seed) || seed < 0 || seed > 999999999)) {
       throw new GameError(400, "invalid_seed", "种子须为 0–999999999 的整数。");
+    }
+    if (turnTimeoutSec != null && (!Number.isInteger(turnTimeoutSec) || turnTimeoutSec < 5 || turnTimeoutSec > 180)) {
+      throw new GameError(400, "invalid_timeout", "单手思考时限须为 5–180 秒的整数。");
     }
     if (Object.values(rooms).filter(room => room.status !== "closed").length >= maxRooms) {
       throw new GameError(503, "room_capacity", "此实例已达到房间上限。");
@@ -117,6 +132,7 @@ function createRooms({ dataFile, turnTimeoutMs = 20000, clock = Date.now } = {})
     const seats = game.players.slice(0, agentSeats).map(player => ({ seatId: player.id, agentName: null }));
     return {
       matchId, status: "lobby", game, waiting: null, revision: 0, hostHash, joinPolicy, seats, receipts: {},
+      turnTimeoutMs: turnTimeoutSec != null ? turnTimeoutSec * 1000 : turnTimeoutMs,
       roomName: displayText(roomName, 48) || `瓜拉湾 ${matchId.slice(-4)}`,
       hostName: displayText(hostName, 48) || null,
     };
@@ -143,13 +159,32 @@ function createRooms({ dataFile, turnTimeoutMs = 20000, clock = Date.now } = {})
     return `/?room=${matchId}`;
   }
 
+  function seatDecisionStats(room) {
+    const counts = new Map();
+    for (const entry of room.game.events || []) {
+      const source = entry.data?.source;
+      if (source !== "external-agent" && source !== "fallback") continue;
+      if (!counts.has(entry.player)) counts.set(entry.player, { agent: 0, fallback: 0, total: 0 });
+      const stat = counts.get(entry.player);
+      if (source === "external-agent") stat.agent += 1;
+      else stat.fallback += 1;
+      stat.total += 1;
+    }
+    return counts;
+  }
+
   function summarizeRoom(room) {
     const { matchId, status, seats } = room;
     const joinPolicy = room.joinPolicy ?? "invite";
-    const entrants = seats.map(({ seatId, agentName }) => ({ seatId, agentName, joined: Boolean(agentName) }));
+    const stats = seatDecisionStats(room);
+    const entrants = seats.map(({ seatId, agentName }) => ({
+      seatId, agentName, joined: Boolean(agentName),
+      decisions: stats.get(seatId) ?? { agent: 0, fallback: 0, total: 0 },
+    }));
     const joinedAgentSeats = entrants.filter(entry => entry.joined).length;
     return {
       matchId, status, joinPolicy, entrants, joinedAgentSeats,
+      turnTimeoutSec: Math.max(1, Math.round(roomTimeoutMs(room) / 1000)),
       roomName: room.roomName ?? `瓜拉湾 ${matchId.slice(-4)}`,
       hostName: room.hostName ?? null,
       players: room.game.players.length, agentSeats: seats.length,
@@ -268,12 +303,17 @@ function createRooms({ dataFile, turnTimeoutMs = 20000, clock = Date.now } = {})
       return { ...base, status: "finished", matchStatus: status, winner: game.winner, standings: game.events.at(-1)?.data?.standings ?? [] };
     }
     if (waiting?.seatId !== seat.seatId || clock() >= waiting.deadlineAt) {
-      return { ...base, status: "waiting", matchStatus: status, currentSeatId: game.current, pollAfterMs: 900 };
+      return {
+        ...base, status: "waiting", matchStatus: status, currentSeatId: game.current,
+        turnTimeoutSec: Math.max(1, Math.round(roomTimeoutMs(room) / 1000)),
+        pollAfterMs: 900,
+      };
     }
     const player = game.players.find(entry => entry.id === seat.seatId);
     const tile = game.tiles[game.pending.tile];
     return {
       ...base, status: "decision", decisionId: waiting.decisionId, deadlineAt: waiting.deadlineAt,
+      remainingMs: Math.max(0, waiting.deadlineAt - clock()),
       allowedActions: game.pending.choices,
       offer: { ...game.pending, name: tile.name, rent: tile.rent, good: tile.good, level: tile.level, owner: tile.owner },
       player: { ...player, netWorth: CityGame.netWorth(game, seat.seatId) },
@@ -285,6 +325,60 @@ function createRooms({ dataFile, turnTimeoutMs = 20000, clock = Date.now } = {})
       recentEvents: game.events.filter(entry => !agentAuditEvents.has(entry.type)).slice(-8)
         .map(({ type, player, round, turn, text }) => ({ type, player, round, turn, text })),
     };
+  }
+
+  function waitForTurn({ matchId, waitMs = 0 } = {}, key, { signal } = {}) {
+    const initial = getTurn({ matchId }, key);
+    const budget = Number.isInteger(waitMs) ? Math.min(Math.max(waitMs, 0), 55000) : 0;
+    if (initial.status !== "waiting" || budget <= 0 || signal?.aborted) {
+      return Promise.resolve(initial);
+    }
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      let timer = null;
+      const cleanup = () => {
+        if (timer) clearTimeout(timer);
+        const group = waiters.get(matchId);
+        if (group) {
+          group.delete(onChange);
+          if (!group.size) waiters.delete(matchId);
+        }
+        signal?.removeEventListener?.("abort", onAbort);
+      };
+      const finish = (value) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(value);
+      };
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        try { resolve(getTurn({ matchId }, key)); } catch (err) { reject(err); }
+      };
+      const onChange = () => {
+        if (settled) return;
+        try {
+          const latest = getTurn({ matchId }, key);
+          if (latest.status !== "waiting") finish(latest);
+        } catch (err) {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          reject(err);
+        }
+      };
+      if (!waiters.has(matchId)) waiters.set(matchId, new Set());
+      waiters.get(matchId).add(onChange);
+      signal?.addEventListener?.("abort", onAbort, { once: true });
+      timer = setTimeout(() => {
+        try { finish(getTurn({ matchId }, key)); } catch (err) {
+          if (!settled) { settled = true; cleanup(); reject(err); }
+        }
+      }, budget);
+      timer.unref?.();
+    });
   }
 
   function complete(room) {
@@ -344,7 +438,7 @@ function createRooms({ dataFile, turnTimeoutMs = 20000, clock = Date.now } = {})
       if (game.phase === "decision") {
         const seat = room.seats.find(entry => entry.seatId === game.pending.player);
         if (seat) {
-          room.waiting = { seatId: seat.seatId, decisionId: game.pending.id, deadlineAt: now + turnTimeoutMs };
+          room.waiting = { seatId: seat.seatId, decisionId: game.pending.id, deadlineAt: now + roomTimeoutMs(room) };
           event(room, "agent_turn", seat.seatId, `正在等待 ${seat.agentName} 决定。`, {}, game.pending.id);
         } else {
           const index = game.players.findIndex(player => player.id === game.current);
@@ -364,9 +458,16 @@ function createRooms({ dataFile, turnTimeoutMs = 20000, clock = Date.now } = {})
     }
   }
 
+  function close() {
+    for (const group of [...waiters.values()]) {
+      for (const wake of [...group]) wake();
+    }
+    waiters.clear();
+  }
+
   return {
     createMatch, publicState, startMatch, closeMatch, createOpenMatch, startOpenMatch, closeOpenMatch,
-    listMatches, matchSummary, joinMatch, getTurn, submitAction, tick,
+    listMatches, matchSummary, joinMatch, getTurn, waitForTurn, submitAction, tick, close,
   };
 }
 

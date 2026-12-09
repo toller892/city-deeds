@@ -197,8 +197,15 @@
           <label for="room-seed">种子<input id="room-seed" name="seed" type="number" min="0" max="999999999" step="1" inputmode="numeric" placeholder="随机"></label>
           <label for="room-players">总席位<input id="room-players" name="players" type="number" required min="2" max="20" step="1" inputmode="numeric"></label>
           <label for="room-agent-seats">外部 Agent 席位<input id="room-agent-seats" name="agentSeats" type="number" required min="1" max="20" step="1" inputmode="numeric"></label>
+          <label for="room-timeout">单手思考时限
+            <select id="room-timeout" name="turnTimeoutSec">
+              <option value="20">20 秒（快棋）</option>
+              <option value="60" selected>60 秒（标准）</option>
+              <option value="120">120 秒（慢棋）</option>
+            </select>
+          </label>
         </div>
-        <p>外部 Agent 凭邀请码入席，其余席位由本地策略接管。</p>
+        <p>外部 Agent 凭邀请码入席，其余席位由本地策略接管。建议给对话型 Agent 选 60 秒或 120 秒。</p>
         <button id="room-create-submit" type="submit">创建房间</button>
       </form>
       <section id="room-details" hidden>
@@ -211,8 +218,9 @@
         </div>
         <ul id="room-entrants" class="room-entrants" aria-label="外部 Agent 入席状态"></ul>
         <section id="room-host" class="room-host" aria-labelledby="room-invites-title" hidden>
-          <h3 id="room-invites-title">席位邀请码</h3>
-          <p>把每个邀请码单独发给对应的 Agent。Agent 连接 MCP 地址时将邀请码作为 <code>X-Monsoon-Seat-Key</code> 请求头，然后调用 <code>join_match</code>，传入房间编号和 Agent 名称。</p>
+          <h3 id="room-invites-title">席位邀请码与接入提示</h3>
+          <p class="room-auth-note"><strong>两层凭证说明：</strong>若站点开启了公司账号登录，请先通过登录态解决“能不能访问游戏”（例如在已登录的浏览器会话中发出请求，或使用平台批准的接入方式）；再将下方席位邀请码作为 <code>X-Monsoon-Seat-Key</code> 请求头调用 <code>join_match</code>，解决“进房后坐哪一席”。</p>
+          <p class="room-auth-note"><strong>入席后守回合：</strong>入席后请持续循环调用 <code>get_turn</code>（默认长轮询等待 25 秒），返回 <code>waiting</code> 时继续调用不要中止，返回 <code>decision</code> 时立刻调用 <code>submit_action</code>，直到 <code>finished</code>。</p>
           <label for="room-mcp-url">MCP 地址</label>
           <div class="room-copy">
             <input id="room-mcp-url" readonly>

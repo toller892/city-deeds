@@ -1012,18 +1012,31 @@
         holdings.append(button);
       }
       if (!owned.length) holdings.append(element('span', 'stat-label', '尚无铺位'));
+      let agentHits = 0;
+      let fallbackHits = 0;
+      for (const entry of logs) {
+        if (entry.player !== player.id) continue;
+        if (entry.data?.source === 'external-agent') agentHits += 1;
+        else if (entry.data?.source === 'fallback') fallbackHits += 1;
+      }
+      const agentSummary = (agentHits + fallbackHits > 0)
+        ? element('p', 'ledger-agent-stats' + (fallbackHits ? ' has-fallback' : ''),
+          '外部 Agent 决策：主动 ' + agentHits + ' 次 · 超时代走 ' + fallbackHits + ' 次')
+        : null;
       const recent = element('ol', 'recent');
       let found = 0;
       for (let i = logs.length - 1; i >= 0 && found < 6 && i >= logs.length - 600; i--) {
         const log = logs[i];
         if (log.player !== player.id || quietTypes.has(log.type) && log.type !== 'fallback') continue;
         const li = element('li');
-        li.append(element('small', '', '轮' + number(log.round)), element('span', '', log.text));
+        const tag = log.data?.source === 'fallback' || log.type === 'fallback' ? '[超时代走] '
+          : log.data?.source === 'external-agent' ? '[Agent] ' : '';
+        li.append(element('small', '', '轮' + number(log.round)), element('span', '', tag + log.text));
         recent.append(li);
         found += 1;
       }
       if (!found) recent.append(element('li', '', '尚无行动'));
-      body.replaceChildren(statusLine, stats, element('h3', '', '船期货单'), order, element('h3', '', '货舱'), cargo, commander,
+      body.replaceChildren(statusLine, ...(agentSummary ? [agentSummary] : []), stats, element('h3', '', '船期货单'), order, element('h3', '', '货舱'), cargo, commander,
         element('h3', '', '名下铺位'), holdings, element('h3', '', '最近几手'), recent);
     }
 
@@ -1118,8 +1131,11 @@
     }
 
     function logItem(log) {
-      const li = colors(element('li', 'log-' + log.type + (quietTypes.has(log.type) ? ' log-model' : '') + (majorTypes.has(log.type) ? ' is-major' : '')), traders[log.player] ? log.player : null);
-      li.append(element('small', '', '轮' + number(log.round) + ' #' + log.sequence), element('span', 'log-text', log.text));
+      const isFallback = log.type === 'fallback' || log.data?.source === 'fallback';
+      const isAgent = log.data?.source === 'external-agent';
+      const li = colors(element('li', 'log-' + log.type + (quietTypes.has(log.type) ? ' log-model' : '') + (majorTypes.has(log.type) ? ' is-major' : '') + (isFallback ? ' is-fallback' : '') + (isAgent ? ' is-agent' : '')), traders[log.player] ? log.player : null);
+      const prefix = isFallback && log.type !== 'fallback' ? '[超时代走] ' : isAgent ? '[Agent] ' : '';
+      li.append(element('small', '', '轮' + number(log.round) + ' #' + log.sequence), element('span', 'log-text', prefix + log.text));
       return li;
     }
 

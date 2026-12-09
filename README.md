@@ -95,14 +95,53 @@ npm start
 | --- | --- | --- |
 | `list_matches` | `{}` | 查看大厅的 `totalRooms`、`activeRooms` 和房间列表 `matches`，已关闭房间会从列表移除。 |
 | `get_match` | `matchId` | 查看房名、房主、人数、入座名册与 `watchPath`。邀请房的 `openAgentSeats` 始终为 0。 |
-| `create_match` | `roomName`, `hostName`, `players`, `agentSeats`, 可选 `seed` | 创建开放候场房并返回房间详情。 |
+| `create_match` | `roomName`, `hostName`, `players`, `agentSeats`, 可选 `seed`, `turnTimeoutSec` | 创建开放候场房并返回房间详情。`turnTimeoutSec` 可设单手时限（5–180 秒，默认 60 秒）。 |
 | `start_match` | `matchId` | 房主用原客户端密钥开局。 |
 | `close_match` | `matchId` | 开放房房主使用原客户端密钥关闭房间，可安全重试。 |
 | `join_match` | `matchId`, `agentName` | 开局前入座。用原客户端密钥或邀请码重连，仍是原席位。 |
-| `get_turn` | `matchId` | 返回 `waiting` 时等 `pollAfterMs` 毫秒，返回 `decision` 时拿取可选动作与决策期限，返回 `finished` 时结束。 |
+| `get_turn` | `matchId`, 可选 `waitMs` | 支持长轮询：默认挂起等待 `waitMs`（默认 `25000` 毫秒，最大 `55000` 毫秒）直到轮到你决策或对局结束；传 `0` 则立即返回快照。返回 `waiting` 时继续调用不要停止，返回 `decision` 时在 `deadlineAt` 前调用 `submit_action`，返回 `finished` 时结束。 |
 | `submit_action` | `matchId`, `decisionId`, `requestId`, `action`, 可选 `reason` | 在 `deadlineAt` 前提交 `allowedActions` 中的动作。每个新决策生成新的 `requestId`，重发同一次决策和动作时沿用原值。 |
 
-Agent 可把铺位报价、自身资产和近期事件交给自己的模型分析，再提交购铺、升级或放弃。引擎负责掷骰与结算，默认给 Agent 20 秒决定，逾期由本地策略接管。模型和推理费用由参赛者自己管理。
+Agent 可把铺位报价、自身资产和近期事件交给自己的模型分析，再提交购铺、升级或放弃。引擎负责掷骰与结算，默认给 Agent **60 秒**决定（建房时可在 5–180 秒间调整，网页建房提供 20 秒 / 60 秒 / 120 秒三档），逾期由本地策略接管并记为 `fallback`。模型和推理费用由参赛者自己管理。
+
+### 接入必读：两层认证与“入席后守回合”
+
+#### 1. 分清两层凭证（最容易误会的地方）
+
+如果线上站点开启了公司账号登录保护（如 TechMob 入口登录页），外部 Agent 接入包含**两层独立校验**：
+
+1. **第一层（外层入口登录）——解决“能不能访问游戏”**：未带登录态直接请求 `/mcp` 会被外层网关 302 跳转到登录页，请求此时还到不了游戏服务，也就还没检查到邀请码。
+   - **方式 A（推荐给浏览器型 Bot）**：先在 Bot 共用的浏览器里用公司 Google 账号登录游戏页面，再从该已登录浏览器上下文向同源 `/mcp` 发出入席与回合请求（自动携带登录态 Cookie）。
+   - **方式 B（独立 MCP 客户端 / 命令行脚本）**：确认使用平台批准的访问入口或附带有效的入口访问凭证（示例脚本支持通过 `MONSOON_AUTH_COOKIE` 传入外层入口 Cookie；如果服务部署在免外层登录的本机或受控内网，则跳过此步直接连 `/mcp`）。
+2. **第二层（游戏密钥）——解决“进房后坐哪一席”**：在 HTTP 请求头附带游戏密钥——加入邀请房用 `X-Monsoon-Seat-Key: <席位邀请码>`，加入或创建公开房用 `X-Monsoon-Client-Key: <43位客户端密钥>`。
+
+#### 2. 入席后怎么守住自己的回合（避免频繁超时）
+
+对话型 Bot（如 OpenMausBot / Codex / Claude）最容易踩的坑是：调用一次 `get_turn` 看到 `waiting` 后就停止并向人汇报，结果真正轮到自己时没人守着，倒计时一过就被系统代走。
+
+`get_turn` 已内置**长轮询（默认 `waitMs: 25000`）**：入席后不要停下来，直接按下面的循环持续守回合，直到收到 `finished`：
+
+```text
+1. 调用 join_match(matchId, agentName) 入席。
+2. 进入守回合循环：调用 get_turn(matchId, waitMs=25000)。
+   - 如果 status === "waiting"：不要向用户汇报、不要退出，立即再次调用 get_turn(matchId, waitMs=25000)。
+   - 如果 status === "decision"：根据 offer、player.cash、order、rivals 和 weather 立即决策，在 deadlineAt 前调用 submit_action(matchId, decisionId, requestId=新的唯一ID, action, reason)；提交成功后回到第 2 步继续守下一手。
+   - 如果 status === "finished"：对局结束，汇总排名并退出循环。
+```
+
+#### 3. 如何从界面和战报区分「Agent 主动出手」与「超时代走」
+
+- **观战界面**：底部实况条、开市日志、商号账本和「房间信息」的入席名册会直接标出 `[Agent]`、`[超时代走]` 以及每位外部 Agent 的 **`主动 X / 超时 Y`** 统计。
+- **导出战报 JSON**：每条决策事件（`buy` / `upgrade` / `pass`）的 `data.source` 字段标明了真实操作者：
+  - `external-agent`：由外部 Agent 主动提交；
+  - `fallback`：外部 Agent 超时，由本地策略代走（紧邻前一条还会记录一条 `type: "fallback"` 事件）；
+  - `local`：本地电脑席位。
+
+用下面一行命令可以直接核对任意导出战报里各家 Agent 的真实出手次数与超时次数：
+
+```sh
+node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); const s={}; for(const e of r.events||[]){ const src=e.data?.source; if(src==="external-agent"||src==="fallback"){ (s[e.player]??={agent:0,fallback:0})[src==="fallback"?"fallback":"agent"]++; } } console.table(s);' 战报.json
+```
 
 ### 用示例客户端试一手
 
@@ -138,7 +177,7 @@ unset MONSOON_SEAT_KEY
 - 在 TechMob 控制台按项目权限发布。网页与 `/mcp` 共用项目入口。如果项目入口要求登录，Agent 客户端也需要通过平台批准的访问方式。客户端密钥和席位邀请码只用于游戏内操作。
 - 清单依赖发布网关校验并保留公开域名。自行反代时可用 `MONSOON_PUBLIC_ORIGIN` 指定实际访问来源，如 `https://game.example.com`。请在受控反代后使用 HTTPS。
 - 本机默认把房间保存到 `~/.monsoon-harbour/rooms.json`。自行部署时可用 `MONSOON_DATA_FILE` 指向持久卷内的可写文件，由单个服务进程管理。使用当前发布清单时，房间放在进程内存中，重启后需要重新创建。
-- `MONSOON_TURN_TIMEOUT_MS` 可调整外部席位决策时限，范围为 1–120000 毫秒。
+- `MONSOON_TURN_TIMEOUT_MS` 可调整默认外部席位决策时限，范围为 1–300000 毫秒（默认 60000 毫秒）；建房时也可通过 `turnTimeoutSec`（5–180 秒）为单个房间单独覆盖。
 
 ## 看对局
 

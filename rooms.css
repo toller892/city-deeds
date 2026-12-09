@@ -38,11 +38,11 @@
 .room-dialog h3 { font: 800 15px var(--serif); }
 .room-body, .room-body form, #room-details, .room-host { display: grid; gap: 12px; }
 .room-body { padding: 14px 16px 18px; font-size: 13px; line-height: 1.5; }
-.room-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
+.room-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
 .room-identity-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
 .room-fields label, .room-identity-fields label { display: grid; gap: 4px; }
 .room-meta { color: var(--muted); }
-.room-dialog input {
+.room-dialog input, .room-dialog select {
   width: 100%;
   min-width: 0;
   height: 32px;
@@ -51,6 +51,16 @@
   background: #141c22;
   color: var(--ink);
 }
+.room-auth-note {
+  padding: 7px 9px;
+  background: rgba(18, 30, 38, 0.72);
+  border-left: 3px solid var(--sea);
+  color: var(--muted);
+  font-size: 12px;
+}
+.room-auth-note strong { color: var(--ink); }
+.room-entrant-stats { font: 700 11.5px var(--mono); color: var(--leaf); }
+.room-entrant-stats.is-fallback-warn { color: var(--loss); }
 .room-copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px; }
 .room-dialog button {
   min-height: 30px;

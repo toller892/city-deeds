@@ -20,13 +20,14 @@ const tools = [
   },
   {
     name: "create_match", method: "createOpenMatch", auth: "client",
-    description: "Create an open room using your configured client credential. Set a public room name and host name. Other players can find it in list_matches.",
+    description: "Create an open room using your configured client credential. Set a public room name and host name. Optional turnTimeoutSec sets per-decision timeout (5-180s, default 60s). Other players can find it in list_matches.",
     inputSchema: z.strictObject({
       roomName: displayName,
       hostName: displayName,
       players: z.number().int().min(2).max(20).default(12).describe("Total seats including local players."),
       agentSeats: z.number().int().min(1).max(20).default(2).describe("External Agent seats within that total."),
       seed: z.number().int().min(0).max(999999999).optional(),
+      turnTimeoutSec: z.number().int().min(5).max(180).optional().describe("Per-turn decision timeout in seconds (5-180, default 60)."),
     }),
   },
   {
@@ -45,9 +46,12 @@ const tools = [
     inputSchema: z.strictObject({ matchId, agentName: displayName }),
   },
   {
-    name: "get_turn", method: "getTurn",
-    description: "Read your seat's turn. On waiting, poll after pollAfterMs. On decision, choose from allowedActions before deadlineAt. On finished, stop.",
-    inputSchema: z.strictObject({ matchId }),
+    name: "get_turn", method: "waitForTurn",
+    description: "Wait for and read your seat's turn. Long-polls up to waitMs (default 25000ms, max 55000ms) until it is your turn or the match ends; pass waitMs: 0 for an immediate snapshot. Keep calling get_turn in a loop while status is waiting instead of stopping. On decision, immediately call submit_action before deadlineAt. On finished, stop.",
+    inputSchema: z.strictObject({
+      matchId,
+      waitMs: z.number().int().min(0).max(55000).default(25000).describe("Milliseconds to wait for your turn before returning waiting (0-55000, default 25000)."),
+    }),
   },
   {
     name: "submit_action", method: "submitAction",
@@ -71,11 +75,14 @@ async function handleMcp(req, res, body, rooms) {
   const bearer = /^Bearer (\S+)$/i.exec(req.headers.authorization || "")?.[1];
   const client = req.headers["x-monsoon-client-key"] ?? bearer;
   const credentials = { client, seat: req.headers["x-monsoon-seat-key"] ?? client };
+  const abort = new AbortController();
+  const onClose = () => { if (!res.writableEnded) abort.abort(); };
+  res.on("close", onClose);
   const server = new McpServer({ name: "monsoon-harbour", version: "1.0.0" });
   for (const { name, method, description, inputSchema, auth = "seat" } of tools) {
-    server.registerTool(name, { description, inputSchema }, (args) => {
+    server.registerTool(name, { description, inputSchema }, async (args) => {
       try {
-        return result(rooms[method](args, credentials[auth]));
+        return result(await rooms[method](args, credentials[auth], { signal: abort.signal }));
       } catch (error) {
         if (error instanceof GameError) {
           return result({ code: error.code, error: error.message, status: error.status }, true);
@@ -89,6 +96,7 @@ async function handleMcp(req, res, body, rooms) {
     await server.connect(transport);
     await transport.handleRequest(req, res, body);
   } finally {
+    res.off("close", onClose);
     await server.close();
   }
 }

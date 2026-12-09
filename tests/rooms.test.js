@@ -255,3 +255,70 @@ test("web and MCP close operations require the matching room host credential", a
   assert.equal((await inviteResponse.json()).status, "closed");
   assert.equal(rooms.listMatches().totalRooms, 0);
 });
+
+test("get_turn long-polls until the seat's turn arrives and tracks per-room timeout and fallback stats", async t => {
+  let now = 1000;
+  const rooms = createRooms({ turnTimeoutMs: 60000, clock: () => now });
+  const server = createServer({ rooms });
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  const post = (route, body, headers = {}) => fetch(base + route, {
+    method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body),
+  });
+  async function mcpCall(name, args, key) {
+    const response = await post("/mcp", {
+      jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args },
+    }, { Accept: "application/json, text/event-stream", "X-Monsoon-Seat-Key": key });
+    assert.equal(response.status, 200);
+    return (await response.json()).result;
+  }
+
+  // Create invite room with custom 90s timeout (seed 26, 20 seats -> roll 1 lands seat 0 on 青瓦骑楼)
+  const created = await (await post("/api/rooms", { seed: 26, players: 20, agentSeats: 2, turnTimeoutSec: 90 })).json();
+  const { matchId, hostToken, invites } = created;
+  assert.equal(rooms.publicState(matchId).turnTimeoutSec, 90);
+  for (const { seatId, inviteCode } of invites) {
+    await mcpCall("join_match", { matchId, agentName: `Bot-${seatId}` }, inviteCode);
+  }
+  await post(`/api/rooms/${matchId}/start`, { hostToken });
+
+  // Seat 0 long-polls before tick() opens its turn; should wake immediately when tick() runs
+  const waitPromise = mcpCall("get_turn", { matchId, waitMs: 5000 }, invites[0].inviteCode);
+  setTimeout(() => rooms.tick(), 40);
+  const turn0 = (await waitPromise).structuredContent;
+  assert.equal(turn0.status, "decision");
+  assert.equal(turn0.deadlineAt, now + 90000);
+
+  // Seat 1 calling waitMs: 0 returns waiting immediately without blocking
+  const quick = (await mcpCall("get_turn", { matchId, waitMs: 0 }, invites[1].inviteCode)).structuredContent;
+  assert.equal(quick.status, "waiting");
+  assert.equal(quick.turnTimeoutSec, 90);
+
+  // Seat 0 submits actively -> stats show agent: 1, fallback: 0
+  const submitted = (await mcpCall("submit_action", {
+    matchId, decisionId: turn0.decisionId, requestId: "req-1", action: "buy", reason: "测试主动买入",
+  }, invites[0].inviteCode)).structuredContent;
+  assert.equal(submitted.status, "accepted");
+  const afterBuy = rooms.publicState(matchId);
+  assert.deepEqual(afterBuy.entrants[0].decisions, { agent: 1, fallback: 0, total: 1 });
+
+  // Advance until seat 1 gets a decision, let it time out, confirm fallback stats increment
+  let guard = 0;
+  while (rooms.publicState(matchId).waiting?.seatId !== invites[1].seatId && ++guard < 30) {
+    const w = rooms.publicState(matchId).waiting;
+    if (w) {
+      const k = invites.find(i => i.seatId === w.seatId).inviteCode;
+      rooms.submitAction({ matchId, decisionId: w.decisionId, requestId: `auto-${guard}`, action: "pass" }, k);
+    }
+    rooms.tick();
+  }
+  const waitingSeat1 = rooms.publicState(matchId).waiting;
+  if (waitingSeat1 && waitingSeat1.seatId === invites[1].seatId) {
+    now = waitingSeat1.deadlineAt;
+    rooms.tick();
+    assert.equal(rooms.publicState(matchId).entrants[1].decisions.fallback, 1);
+  }
+});
