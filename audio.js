@@ -58,8 +58,9 @@
   addEventListener('pointerdown', unlock, { capture: true });
   addEventListener('keydown', unlock, { capture: true });
 
-  function record(cue, played, reason) {
+  function record(cue, played, reason, options) {
     const entry = { t: Math.round(performance.now()), cue, played, reason, speed };
+    if (options) entry.options = options;
     log.push(entry);
     if (log.length > 600) log.splice(0, log.length - 600);
     listeners.forEach(fn => fn(entry));
@@ -128,7 +129,86 @@
     tone(t, { freq: freq * 5.4, dur: 0.07, peak: 0.02 * level });
   };
 
+  // Short original arcade arrangements. Schedule against the audio clock so
+  // a slow WebGL frame never changes the beat. The entire band shares a scene fader.
+  const scores = {
+    drum: [162, 38, [0, 0, 10, 7], [12, 15, 17, 19, 22, 19, 17, 15]],
+    boat: [176, 40, [0, 3, 5, 7], [7, 12, 14, 15, 19, 17, 14, 19]],
+    tea: [154, 41, [0, 5, 7, 0], [12, 16, 19, 21, 24, 21, 19, 16]],
+    storm: [168, 36, [0, 8, 5, 7], [12, 13, 19, 17, 15, 13, 12, 7]],
+    trade: [160, 38, [0, 5, 7, 0], [12, 14, 16, 19, 24, 19, 16, 14]],
+    finale: [168, 39, [0, 7, 9, 5], [12, 19, 21, 24, 23, 19, 16, 24]],
+  };
+  function arcadeScore(t, { theme = 'drum', seconds = 5, variation = 0 }) {
+    const [bpm, key, roots, melody] = scores[theme] || scores.drum;
+    const length = Math.min(9, Math.max(1, seconds));
+    const eighth = 30 / bpm;
+    const notes = Math.floor((length - .22) / eighth);
+    const hz = midi => 440 * 2 ** ((midi - 69) / 12);
+    const out = ctx.createGain();
+    out.connect(cueOutput || master);
+    out.gain.setValueAtTime(.001, t);
+    out.gain.linearRampToValueAtTime(.73, t + .075);
+    out.gain.setValueAtTime(.73, t + length - .22);
+    out.gain.exponentialRampToValueAtTime(.001, t + length);
+    const play = (time, pitch, type, dur, peak, filter, detune = 0) =>
+      tone(time, { freq: hz(pitch), type, dur, peak, filter, detune, out });
+    const crash = at => noise(at, { type: 'highpass', freq: 4600, dur: .56, peak: .13, out });
+    const kick = at => {
+      tone(at, { freq: 162, to: 45, dur: .15, peak: .56, out });
+      tone(at, { freq: 53, dur: .21, peak: .25, out });
+      noise(at, { dur: .035, freq: 2500, peak: .16, out });
+    };
+    const snare = at => {
+      noise(at, { freq: 2300, q: .62, dur: .19, peak: .44, out });
+      tone(at, { freq: 248, to: 172, type: 'triangle', dur: .12, peak: .22, out });
+    };
+    for (let i = 0; i < notes; i++) {
+      const at = t + i * eighth, beat = i % 8;
+      const root = key + roots[Math.floor(i / 4) % 4];
+      if (beat === 0 || beat === 3 || beat === 4 || beat === 7) kick(at);
+      if (beat === 2 || beat === 6 || i === notes - 2) snare(at);
+      if (i % 16 === 0) crash(at);
+      noise(at, { type: 'highpass', freq: 6800, dur: beat % 2 ? .094 : .046, peak: beat % 2 ? .12 : .06, out });
+      // A palm-muted fifth against a moving electric bass.
+      play(at, root + (beat === 7 ? 7 : 0), 'triangle', .24, .31);
+      if ([0, 2, 3, 4, 6].includes(beat)) {
+        const ring = beat % 4 ? .13 : .38;
+        for (const interval of [12, 19, 24]) play(at, root + interval, 'sawtooth', ring, .083, 1600, interval - 18);
+      }
+      const hook = melody[(beat + (variation ? 4 : 0)) % 8] + key + 12;
+      if (beat !== 1 && beat !== 5) {
+        const duration = beat % 4 ? .22 : .42;
+        play(at, hook, 'square', duration, .095, 2900);
+        play(at, hook + 12, 'triangle', duration, .074, 4000, 6);
+        play(at + eighth * .75, hook, 'sine', .21, .038);
+      }
+      if (i === notes - 3 || i === notes - 2) snare(at + eighth / 2);
+    }
+    const end = t + notes * eighth;
+    kick(end);
+    crash(end);
+    for (const interval of [0, 12, 19, 24, 36]) play(end, key + interval, 'sawtooth', .5, .105, 2100);
+  }
+
   const voices = {
+    arcadeScore,
+    paddle: (t, { hit }) => {
+      knock(t, hit ? .72 : .49, .68);
+      noise(t, { freq: 1400, to: 430, q: .68, dur: .4, peak: .25 });
+    },
+    pour: (t, { hit }) => {
+      noise(t, { freq: 700, to: 2150, q: 2, dur: .24, attack: .05, peak: .23 });
+      ping(t + .075, hit ? 1350 : 480, 1.5);
+    },
+    festivalDrum: (t, { hit }) => {
+      const pitch = hit ? 1 : 1.65;
+      const tail = hit ? .54 : .13;
+      tone(t, { freq: 182 * pitch, to: 65 * pitch, dur: tail, peak: .7 });
+      tone(t, { type: 'triangle', freq: 296 * pitch, to: 132 * pitch, dur: tail * .77, peak: .24 });
+      noise(t, { dur: .084, freq: 1200 * pitch, q: 1.4, peak: .55 });
+      if (hit) ping(t + .035, 1175, 1.2);
+    },
     swoosh: t => noise(t, { dur: 0.5, freq: 380, to: 1500, q: 0.8, attack: 0.18, peak: 0.07 }),
     lever: t => {
       noise(t, { dur: 0.16, freq: 640, to: 980, q: 4, attack: 0.035, peak: 0.16 });
@@ -204,6 +284,7 @@
   function gate(name) {
     const now = performance.now();
     if (speed >= 4 && (name === 'step' || name === 'swoosh')) return 'fast-play';
+    if (['festivalDrum', 'paddle', 'pour', 'arcadeScore'].includes(name)) return '';
     const gap = name === 'step' ? 60 : speed >= 8 ? 900 : speed >= 4 ? 500 : 0;
     if (gap && now - (last.get(name) || -Infinity) < gap) return 'rate-limit';
     last.set(name, now);
@@ -221,7 +302,8 @@
     cueOutput = options.output || null;
     try {
       voices[name](ctx.currentTime + 0.01, options);
-      if (name !== 'step') record(name, true, '');
+      const { output, ...params } = options;
+      if (name !== 'step') record(name, true, '', params);
       return true;
     } catch (error) {
       record(name, false, String(error.message || error));
@@ -348,7 +430,7 @@
         const at = (entry.t - origin) / 1000;
         if (at < 0 || at > seconds) continue;
         if (entry.cue === 'rain-loop') wet = at;
-        else if (voices[entry.cue]) voices[entry.cue](at + 0.01, {});
+        else if (voices[entry.cue]) voices[entry.cue](at + 0.01, entry.options || {});
       }
       if (wet !== false) {
         const src = offline.createBufferSource();

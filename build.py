@@ -16,12 +16,12 @@ root = Path(__file__).resolve().parent
 VENDOR = "vendor/three.iife.js"
 VENDOR_LICENSE = "vendor/THREE-LICENSE"
 OPTIONAL = ("three-buildings.js",)
-SCRIPTS = ("world.js", "engine.js", "sprites.js", "audio.js", "harbour.js", "three-buildings.js", "harbour3d.js", "show.js", "observer.js", "view.js", "rooms-ui.js", "app.js", "kraken-dashboard.js")
+SCRIPTS = ("world.js", "engine.js", "sprites.js", "audio.js", "harbour.js", "three-buildings.js", "harbour-scenery.js", "harbour-merchants.js", "harbour3d.js", "comic.js", "show.js", "observer.js", "view.js", "rooms-ui.js", "app.js", "kraken-dashboard.js")
 PANORAMA = "straits-panorama.jpg"
 TOKEN = 'url("straits-panorama.jpg")'
 
 shell = (root / "page.html").read_text(encoding="utf-8")
-style = "\n".join((root / name).read_text(encoding="utf-8") for name in ("style.css", "rooms.css"))
+style = "\n".join((root / name).read_text(encoding="utf-8") for name in ("style.css", "rooms.css", "comic.css"))
 missing = [name for name in SCRIPTS if not (root / name).exists() and name not in OPTIONAL]
 if missing or not (root / VENDOR).exists():
     raise SystemExit("Missing sources: " + ", ".join(missing + ([] if (root / VENDOR).exists() else [VENDOR + " (run npm install && npm run vendor)"])))
@@ -41,6 +41,14 @@ image = (root / PANORAMA).read_bytes()
 if image[:3] != b"\xff\xd8\xff":
     raise SystemExit(f"{PANORAMA} is not a JPEG file.")
 style = style.replace(TOKEN, 'url("data:image/jpeg;base64,' + base64.b64encode(image).decode("ascii") + '")')
+
+for name in ("drum", "fine", "storm", "trade", "finale", "boat", "tea", "honors", "festival", "market", "fortune", "marketday"):
+    asset = f"art/{name}.jpg"
+    token = f'url("{asset}")'
+    data = (root / asset).read_bytes()
+    if style.count(token) != 1 or not data.startswith(b"\xff\xd8\xff"):
+        raise SystemExit(f"Expected one reference to JPEG {asset}.")
+    style = style.replace(token, 'url("data:image/jpeg;base64,' + base64.b64encode(data).decode("ascii") + '")')
 
 page = shell.replace("<!-- STYLE -->", "<style>\n" + style + "\n</style>")
 page = page.replace("<!-- SCRIPTS -->", "\n".join("<script>\n" + script + "\n</script>" for script in scripts))

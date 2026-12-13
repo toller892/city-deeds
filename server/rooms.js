@@ -298,6 +298,9 @@ function createRooms({ dataFile, turnTimeoutMs = 60000, clock = Date.now } = {})
     if (!seat.agentName) throw new GameError(409, "join_required", "请先使用 join_match 入座。");
     const { game, waiting, status, revision } = room;
     const base = { matchId, seatId: seat.seatId, round: game.round, revision };
+    // Personal history survives turns with no shop decision, and is safe to poll repeatedly.
+    base.encounters = game.events.filter(e => e.type === "encounter" && e.player === seat.seatId)
+      .map(e => ({ turn: e.turn, round: e.round, ...e.data }));
     if (status === "finished") return { ...base, status, winner: game.winner, standings: game.events.at(-1).data.standings };
     if (status === "closed") {
       return { ...base, status: "finished", matchStatus: status, winner: game.winner, standings: game.events.at(-1)?.data?.standings ?? [] };
@@ -417,8 +420,14 @@ function createRooms({ dataFile, turnTimeoutMs = 60000, clock = Date.now } = {})
       }
       throw new GameError(422, "invalid_action", "请选择本回合提供的动作。");
     }
-    const resolution = room.game.events.findLast(entry => entry.decisionId === decisionId && entry.type === action);
+    const resolution = room.game.events.findLast(entry => entry.decisionId === decisionId &&
+      (entry.type === action || (CityGame.arcades[entry.type] && entry.data?.action === action)));
     const receipt = { status: "accepted", matchId, seatId: seat.seatId, decisionId, requestId, action, paid: resolution?.data.paid ?? 0 };
+    if (CityGame.arcades[resolution?.data?.kind]) {
+      const { hits, beats, delta, balance } = resolution.data;
+      receipt[resolution.data.kind] = { hits, beats, delta, balance };
+      if (resolution.data.kind === "boat") receipt.boat.shortage = resolution.data.shortage;
+    }
     room.receipts[receiptKey] = receipt;
     complete(room);
     save(room);

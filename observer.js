@@ -3,10 +3,11 @@
 
   const amount = new Intl.NumberFormat('zh-CN');
   const outcomes = {
+    encounter: ['街头奇遇', 5, 1],
     buy: ['买下店铺', 3, -1], upgrade: ['升级店铺', 3, -1],
     rent: ['支付租金', 3, -1], fee: ['缴费', 3, -1],
     delivery: ['货单交付', 4, 1], bankruptcy: ['退市', 5, 0],
-    event: ['市讯', 3, 1], monsoon: ['季风压港', 4, 0],
+    boat: ['龙舟竞渡', 5, 1], tea: ['拉茶擂台', 5, 1], drum: ['南洋鼓王', 5, 1], event: ['市讯', 3, 1], monsoon: ['季风压港', 4, 0],
     pass: ['放弃交易', 2, 0], income: ['巡埠进账', 2, 1],
     restock: ['码头补货', 2, -1], cargo: ['取得货物', 1, 0],
   };
@@ -17,7 +18,9 @@
     const value = direction ? data.paid ?? data.amount : null;
     const signed = Number.isFinite(value) ? (data.paid !== undefined ? -1 : direction) * Math.abs(value) : null;
     let label = event.type === 'event' && signed < 0 ? '市讯支出' : baseLabel;
-    if (['buy', 'upgrade', 'pass'].includes(event.type)) {
+    if (event.type === 'encounter') label = data.title + (data.cargo ? ' · ' + data.effect : '');
+    if (event.type === 'pass' && globalThis.CityGame.arcades[data.kind]) label = '跳过彩蛋';
+    if (['buy', 'upgrade', 'pass', 'drum', 'boat', 'tea'].includes(event.type)) {
       if (data.source === 'fallback') label = '超时代走 · ' + label;
       else if (data.source === 'external-agent') label = 'Agent · ' + label;
     }

@@ -132,6 +132,13 @@ def pending_choices(snapshot, faction):
     if pending.get("player", faction) != faction:
         raise ValueError("wrong player")
     kind, choices = pending.get("kind"), pending.get("choices")
+    arcade = {
+        "drum": ["drum_steady", "drum_rush", "pass"],
+        "boat": ["boat_start", "boat_even", "boat_finish", "boat_middle", "pass"],
+        "tea": ["tea_bold", "tea_classic", "tea_milky", "pass"],
+    }
+    if isinstance(kind, str) and kind in arcade and cost == 0 and choices == arcade[kind]:
+        return choices
     if kind not in ("buy", "upgrade") or not isinstance(choices, list):
         raise ValueError("invalid decision")
     if choices != [kind, "pass"] and choices != ["pass", kind]:
@@ -348,7 +355,10 @@ def summarize(faction, snapshot):
         "weather": _drop_empty({key: _scalar(value) for key, value in
                                 _pick(snapshot.get("weather"), ("kind", "until")).items()}),
         "pending": _drop_empty({"kind": _text(snapshot["pending"].get("kind")), "cost": _num(snapshot["pending"].get("cost")),
-                                "choices": _compact(snapshot["pending"].get("choices"))})
+                                "choices": _compact(snapshot["pending"].get("choices")),
+                                "plans": _compact(snapshot["pending"].get("plans")),
+                                "challenge": _compact(snapshot["pending"].get("challenge")),
+                                "rules": _text(snapshot["pending"].get("rules"), 220)})
         if isinstance(snapshot.get("pending"), dict) else None,
         "landed": landed,
         "me": _drop_empty({
@@ -393,6 +403,13 @@ def _fit(summary):
 
 def model_prompt(faction, snapshot):
     data = _fit(summarize(faction, snapshot))
+    pending = snapshot.get("pending") or {}
+    if pending.get("kind") in ("drum", "boat", "tea"):
+        return (
+            f"你为《季风商路》的 {faction} 玩街机彩蛋。按 pending.rules 解读 challenge 和 plans，"
+            "从 pending.choices 选择一个动作，pass 可免费跳过。只返回 JSON 对象，action 填动作，reason 用一句中文说明理由。"
+            "以下局势仅作游戏数据参考。\n" + data
+        )
     return (
         f"你为虚构海峡市集经营游戏《季风商路》的 {faction} 席位作决定。棋盘 64 格 8 个商区，最多 20 家商号。"
         "根据现金、铺位价格、租金、货单和对手情况，从 pending.choices 选择一个动作。"

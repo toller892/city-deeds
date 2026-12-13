@@ -627,7 +627,6 @@ body.show-open .masthead { opacity: 0; transform: translateY(-30px); pointer-eve
 body.show-open .rail { opacity: 0; transform: translateX(calc(100% + 30px)); pointer-events: none; }
 body.show-open .dock { opacity: 0; transform: translateY(calc(100% + 40px)); pointer-events: none; }
 body.show-open :is(.journal, .ledger, .stage-hint, .show-toast) { opacity: 0; pointer-events: none; }
-body.show-open[data-show="finish"] :is(.rail, .dock, .masthead) { opacity: 1; transform: none; pointer-events: auto; }
 .stage-layer.is-staging .stage-labels, .stage-layer.is-staging .stage-pops { opacity: 0; transition: opacity .25s; }
 .reduce-motion :is(.masthead, .dock, .rail, .journal) { transition: none; }
 /* A toast with nothing in it must not leave an empty bordered box on screen. */
@@ -1140,4 +1139,122 @@ body.kraken-full .kraken-panel {
     grid-template-rows: minmax(220px, 1.25fr) minmax(220px, 1fr);
   }
   .kd-chart-card { grid-column: 1 / -1; }
+}
+
+/* WebGL — dark lacquer and brass keep the same contrast over water, roof tiles and sky. */
+.harbour-webgl {
+  --ink: #fff4d9;
+  --soft: #a2beb9;
+  --muted: #d4e1d8;
+  --lamp: #ffce7a;
+  --glass-line: rgb(200 225 206 / 23%);
+  --glass: linear-gradient(133deg, rgb(20 53 55 / 94%), rgb(11 32 40 / 94%) 65%, rgb(12 37 46 / 94%));
+  --glass-strong: #102b31f7;
+}
+.harbour-webgl .masthead {
+  background: linear-gradient(100deg, #0e2b31fc, #102931ef 45%, #0a232ceb);
+  border-bottom: 1px solid #ffda9759;
+  box-shadow: 0 5px 16px #03191e30;
+  text-shadow: 0 2px 3px #091c22;
+}
+.harbour-webgl .brand b { text-shadow: 0 2px 2px #020e14; }
+.harbour-webgl .brand .edition { color: #c2dbce; }
+.harbour-webgl .seal {
+  height: 32px; width: 32px; border: 0;
+  background: center/contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cg fill='none' stroke='%23ffce7a' stroke-width='1.5'%3E%3Ccircle cx='20' cy='20' r='19'/%3E%3Cpath d='M20 6v18M7 29q4 2 8 0t8 0t8 0M12 32q4 2 8 0t8 0'/%3E%3C/g%3E%3Cpath fill='%23ffce7a' d='M18 8 8 22h10zm4 2v12h10L22 10zM7 24h26l-4 3H11z'/%3E%3C/svg%3E");
+}
+.harbour-webgl .seal::before, .harbour-webgl .seal i { display: none; }
+.harbour-webgl .connection::before { border-radius: 50%; }
+.harbour-webgl .weather-chip { border-radius: 4px; }
+.harbour-webgl :is(.rail > section, .dock, .journal-toggle) {
+  border: 1px solid #c79f617d;
+  background: var(--glass);
+  box-shadow: 0 8px 25px #08212345, inset 0 1px #ffebba20;
+  border-radius: 10px;
+  backdrop-filter: blur(12px);
+}
+.harbour-webgl .rail-head {
+  border-radius: 9px 9px 0 0;
+  background: linear-gradient(95deg,#35878340,transparent 84%);
+  color: #ffe4ac;
+}
+.harbour-webgl .rail-head h2 { display: flex; gap: 8px; align-items: center; }
+.harbour-webgl .rail-head h2::before {
+  content: ""; width: 6px; height: 6px; transform: rotate(45deg);
+  background: var(--lamp); box-shadow: 0 0 0 2px #ffce7a27;
+}
+.harbour-webgl :is(.tool, .actions button, .segmented button, .camera-tools button, .quick button, .roster-filters button,
+                    .roster-filters input, .roster select, .speed-label select, .rail-head button) {
+  border-radius: 5px;
+  background: linear-gradient(180deg, #ffffff0d, #ffffff02), #142f36;
+  border-color: #a7c5bc46;
+  color: #edf3e8;
+  text-shadow: none;
+}
+.harbour-webgl :is(.segmented, .quick) button:not(:first-child) { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.harbour-webgl :is(.segmented, .quick) button:not(:last-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.harbour-webgl :is(.tool, .actions button, .segmented button, .camera-tools button, .roster-filters button, .rail-head button):hover:enabled {
+  background: #295452; border-color: #ffdaa5ad;
+}
+.harbour-webgl :is(.tool, .roster-filters button, .segmented button, .camera-tools button, .rail-head button)[aria-pressed="true"],
+.harbour-webgl .quick button.is-on {
+  background: #23605d;
+  border-color: #6dc7b3a6;
+  color: #d2fff0;
+}
+.harbour-webgl .actions .primary {
+  background: linear-gradient(#ffe0a0,#f4b458); color: #302315;
+  border: 1px solid #ffe5ae; box-shadow: 0 2px 0 #915729, 0 2px 10px #f3b75c26;
+}
+.harbour-webgl .actions .primary:hover:enabled { background: #ffdfa1; border-color: #ffecbe; }
+.harbour-webgl #room-toggle { color: #ffdfa1; border-color: #ffdea872; }
+.harbour-webgl .stage-hint {
+  border-radius: 20px; padding: 4px 12px; background: #0a283ac4; color: #fff4d9;
+  border: 1px solid #fff4d939;
+}
+.harbour-webgl .keys { color: #bfd6ce; }
+.harbour-webgl .roster-filters input { background: #071e26a8; }
+.harbour-webgl .roster-filters input::placeholder { color: #a5b6ad; }
+.harbour-webgl .roster-cols { color: #accac0; }
+.harbour-webgl .roster-list { scrollbar-color: #65928b #132a34; }
+.harbour-webgl .roster:not(.is-compact) .roster-row {
+  height: clamp(21px, calc((100cqh - 5px) / var(--rows, 20)), 50px);
+}
+.harbour-webgl .roster:not(.is-compact) .roster-list li { box-shadow: inset 0 -1px #c4ded713; }
+.harbour-webgl .roster-list li.is-current .roster-row {
+  background: linear-gradient(92deg, #b58b4b66, #6b553c24);
+  color: #ffe3ac;
+}
+.harbour-webgl .roster-list li:hover { background: #66b39d1c; }
+.harbour-webgl .roster-row { border-radius: 3px; }
+.harbour-webgl .r-pin { color: #b6d8c9; }
+.harbour-webgl .r-cash:not(.low) { color: #ffe3a9; }
+.harbour-webgl .mm-water { fill: #204d52; stroke: #b4dcc44a; }
+.harbour-webgl .district:hover { background: #d2fff01c; }
+.harbour-webgl .stage-labels .tile-label.is-current {
+  --lbl-bg: #0f3536;
+  border-color: var(--lamp);
+  box-shadow: 0 3px 9px #04212569, 0 0 0 2px #ffdd872b;
+}
+@media (min-height: 850px) and (min-width: 1280px) {
+  .harbour-webgl .rail-head { padding: 9px 12px; }
+  .harbour-webgl .rail-head h2 { font-size: 15px; }
+  .harbour-webgl .roster-filters { padding: 8px 9px 5px; }
+  .harbour-webgl .roster-cols { padding-block: 4px; font-size: 11.5px; }
+  .harbour-webgl .roster:not(.is-compact) .roster-row { font-size: 13.5px; }
+  .harbour-webgl .roster:not(.is-compact) .r-cash { font-size: 13px; }
+  .harbour-webgl .dock { padding: 10px 14px 8px; gap: 8px; }
+  .harbour-webgl .dock-row { border-top: 1px solid #d3e4cd26; padding-top: 8px; }
+  .harbour-webgl .actions button, .harbour-webgl .camera-tools button, .harbour-webgl .segmented button { height: 33px; }
+  .harbour-webgl .keys { font-size: 11px; }
+}
+.harbour-webgl .roster .r-loc i { width: auto; height: 17px; line-height: 17px; margin: 0; border-radius: 4px; }
+.harbour-webgl .roster:not(.is-compact) :is(.roster-row,.roster-cols) {
+  grid-template-columns: 18px 20px minmax(5em, 1fr) 32px 44px 32px;
+  gap: 4px;
+}
+.harbour-webgl .roster:not(.is-compact) .roster-cols { padding-inline: 9px 25px; }
+.harbour-webgl .roster:not(.is-compact) .r-order { font-size: 11.5px; }
+@media (min-height: 850px) {
+  .harbour-webgl .roster:not(.is-compact) .r-name small { display: block; margin-top: 3px; font-size: 10.5px; }
 }

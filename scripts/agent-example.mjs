@@ -55,10 +55,16 @@ async function play() {
     if (joined.isError) throw new Error("Unable to join");
     console.log(`已入座 ${joined.data.seatId}，等待房主开局。`);
 
+    const seenEncounters = new Set();
     for (;;) {
       const turn = await call("get_turn", { matchId, waitMs });
       if (turn.isError) throw new Error("Unable to read turn");
       const { status, decisionId, allowedActions, pollAfterMs } = turn.data;
+      for (const event of turn.data.encounters || []) {
+        if (seenEncounters.has(event.turn)) continue;
+        seenEncounters.add(event.turn);
+        console.log('第 ' + event.round + ' 轮 · ' + event.title + ' · ' + event.effect + '，当时余额 ' + event.balance + ' 元。');
+      }
       if (status === "finished") {
         console.log("对局结束。最终排名请见观战页。");
         return;
@@ -69,18 +75,38 @@ async function play() {
       }
       if (status !== "decision") throw new Error("Unexpected turn status");
 
-      const action = ["buy", "upgrade", "pass"].find(choice => allowedActions.includes(choice));
+      const { offer, player, weather } = turn.data;
+      const preferred = player.cash < 80 ? "pass" :
+        weather.kind === "lantern" || (weather.kind === "clear" && player.cash >= 400) ? "drum_rush" : "drum_steady";
+      let action = ["buy", "upgrade", "pass"].find(choice => allowedActions.includes(choice));
+      let reason = "可买铺就买，可升级就升级，其余放弃。";
+      if (offer.kind === "drum") {
+        action = preferred;
+        reason = ({ pass: "留钱周转。", drum_rush: "趁灯会或现金充足冲击大奖。", drum_steady: "稳打控制损失。" })[action];
+      } else if (offer.kind === "boat") {
+        action = allowedActions.find(id => offer.plans[id]?.strokes.every((n, i) => n >= offer.challenge.current[i])) || "pass";
+        reason = "按三段水流分配六桨。";
+      } else if (offer.kind === "tea") {
+        action = allowedActions.find(id => {
+          if (!offer.plans[id]) return false;
+          const [tea, milk] = offer.plans[id].mix;
+          return offer.challenge.orders.filter(([a, b]) => a * milk === b * tea).length >= 2;
+        }) || "pass";
+        reason = "把订单换成相同比例再选多数口味。";
+      }
       if (!action) throw new Error("No supported action");
       const submitted = await call("submit_action", {
         matchId,
         decisionId,
         requestId: randomUUID(),
         action,
-        reason: "固定策略测试：可买铺就买，可升级就升级，其余放弃。",
+        reason,
       });
       if (submitted.isError && submitted.data.code === "decision_unavailable") continue;
       if (submitted.isError) throw new Error("Unable to submit action");
       console.log(`第 ${turn.data.round} 轮已提交 ${action}。`);
+      const score = submitted.data[offer.kind];
+      if (score) console.log(`彩蛋净收益 ${score.delta} 元，余额 ${score.balance} 元。`);
     }
   } finally {
     await client.close();

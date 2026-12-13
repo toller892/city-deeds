@@ -1,6 +1,6 @@
 // three-buildings.js — original stylised 3D buildings for the Kuala Bay harbour (季风商路).
 //
-// globalThis.CityThreeBuildings = { build, builtTypes, typeOf, setLights, setOwner }
+// globalThis.CityThreeBuildings = { build, builtTypes, typeOf, setLights, setDusk, setOwner }
 //   build(THREE, tile, index) -> THREE.Group
 // Local frame: X runs along the street (-4.5..+4.5), Y up (floor y = 0, tallest ≈ 9),
 // Z faces the street / harbour. The street-facing building line sits at z ≈ +1.0 and the
@@ -76,7 +76,10 @@
     gold: [0xd4a23a, 0.32, 0.85],
     copper: [0xb06a3c, 0.35, 0.8],
     pewter: [0xa9adaf, 0.3, 0.9],
-    glassDark: [0x1c262c, 0.18, 0.3],
+    glassDark: [0x263e48, 0.22, 0.12],
+    arcTile: [0xfff8dd, 0.42, 0],
+    pane: [0x537784, .32, .03, {emissive:0xffa94d, emissiveIntensity:.07}],
+    kopi: [0xfff7e4, .72, 0],
     glow: [0xffd08a, 0.5, 0, { emissive: 0xffa94d, emissiveIntensity: 1.3 }],
     bulb: [0xfff0c0, 0.4, 0, { emissive: 0xffd27a, emissiveIntensity: 2.0 }],
     lanternRed: [0xc8352a, 0.6, 0, { emissive: 0x9a1a10, emissiveIntensity: 0.9 }],
@@ -106,6 +109,66 @@
     black: [0x161412, 0.8, 0],
   };
 
+  // The painted details are baked once and shared by every shop of this type.
+  function detailMap(key) {
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=256;
+    const g=canvas.getContext('2d');
+    if (key==='arcTile') {
+      g.fillStyle='#185968';g.fillRect(0,0,256,256);
+      g.strokeStyle='#f7eac5';g.lineWidth=9;g.strokeRect(6,6,244,244);
+      g.translate(128,128);
+      for(let n=0;n<8;n++) {
+        g.fillStyle=n%2?'#8eccbc':'#f4e4bd';
+        g.beginPath();g.moveTo(0,-106);g.quadraticCurveTo(46,-78,0,-20);
+        g.quadraticCurveTo(-46,-78,0,-106);g.fill();
+        if (n%2) {
+          g.fillStyle='#e18351';g.beginPath();g.arc(0,-133,10,0,Math.PI*2);g.fill();
+        }
+        g.rotate(Math.PI/4);
+      }
+      g.fillStyle='#fea851';g.beginPath();g.arc(0,0,23,0,Math.PI*2);g.fill();
+    } else if (key==='kopi') {
+      g.fillStyle='#153830';g.fillRect(0,0,256,256);
+      g.lineWidth=6;g.strokeStyle='#ebb975';g.strokeRect(8,10,240,236);
+      g.fillStyle='#fef2cb';g.textAlign='center';
+      g.font='bold 78px Georgia,serif';g.fillText('KOPI',128,125,210);
+      g.font='bold 43px sans-serif';g.fillText('PULAU',128,193,194);
+    } else if (key==='pane'||key==='glow') {
+      const t=g.createLinearGradient(0,0,48,255);
+      t.addColorStop(0,'#a2c2ca');t.addColorStop(.58,'#e8e1c1');t.addColorStop(1,'#7d7153');
+      g.fillStyle=t;g.fillRect(0,0,256,256);
+      g.fillStyle='#ffffff32';
+      for(const x of [0,18,136]) {
+        g.beginPath();g.moveTo(x,0);g.lineTo(x+11,0);g.lineTo(x-112,256);g.lineTo(x-123,256);g.fill();
+      }
+      g.fillStyle='#141517';g.fillRect(120,0,16,256);
+      for(const y of [76,162])g.fillRect(0,y,256,9);
+      g.strokeStyle='#241e16';g.lineWidth=20;g.strokeRect(0,0,256,256);
+    } else {
+      g.fillStyle='#f9f6ef';g.fillRect(0,0,256,256);
+      const wood=key.startsWith('timber');
+      for(let i=0;i<1900;i++){
+        const x=(i*121.313)%256,y=(i*97.73+i*i*.017)%256;
+        g.fillStyle=i%3?'#7b532811':'#fffcf640';
+        g.fillRect(x,y,wood?1:2,wood?i%38:2);
+      }
+      const t=g.createLinearGradient(0,0,0,256);
+      t.addColorStop(0,'#4d3d2a25');t.addColorStop(.14,'#ffffee00');
+      t.addColorStop(.75,'#ffffee00');t.addColorStop(1,'#34241744');
+      g.fillStyle=t;g.fillRect(0,0,256,256);
+    }
+    const texture=new S.T.CanvasTexture(canvas);
+    texture.colorSpace=S.T.SRGBColorSpace;
+    texture.anisotropy=4;
+    return texture;
+  }
+
+  function setDusk(night,wet) {
+    const pane=S.mat.get('pane');
+    if(pane)pane.emissiveIntensity=.07+night*1.15+wet*.24;
+  }
+
   function mat(key) {
     let m = S.mat.get(key);
     if (m) return m;
@@ -113,6 +176,10 @@
     if (!spec) throw new Error('CityThreeBuildings: unknown material ' + key);
     const [color, roughness, metalness, extra] = spec;
     m = new S.T.MeshStandardMaterial(Object.assign({ color, roughness, metalness }, extra || {}));
+    if (typeof document!=='undefined' && /^(arcTile|kopi|pane|glow|plaster|timber|canvas)/.test(key)) {
+      m.map=detailMap(key);
+      if(key==='pane'||key==='glow') m.emissiveMap=m.map;
+    }
     m.name = 'cb-' + key;
     S.mat.set(key, m);
     return m;
@@ -538,10 +605,12 @@
     k.cyl(top || 'ceramic', x, 0.72, z, 0.42, 0.05);
   }
   function lantern(k, x, y, z) {
-    k.rod('black', x, y + 0.35, z, x, y + 0.6, z, 0.012);
+    k.rod('black', x, y + 0.22, z, x, y + 0.6, z, 0.012);
     k.ball('lanternRed', x, y, z, 0.38, 0.46, 0.38, 'ball');
     k.cyl('gold', x, y + 0.2, z, 0.1, 0.06);
     k.cyl('gold', x, y - 0.26, z, 0.1, 0.06);
+    k.cyl('canvasYellow',x,y-.48,z,.033,.22,'taper');
+    for (const n of [-1,1]) k.cyl('canvasYellow',x,y+n*.13,z,.163,.016);
   }
   function sack(k, x, y, z, s, m) {
     s = s || 1;
@@ -609,7 +678,7 @@
     const place = obj => { obj.applyMatrix4(frameMatrix); group.add(obj); return obj; };
     return {
       pane(x, y, z, w, h) {
-        const m = new T.Mesh(geo('box'), mat('glassDark'));
+        const m = new T.Mesh(geo('box'), mat('pane'));
         m.position.set(x, y, z); m.scale.set(w, h, 0.02);
         m.userData.type = 'window-light';
         ud.lights.push(place(m));
@@ -624,7 +693,7 @@
         frame.scale.set(w + 0.1, h + 0.1, 0.05); frame.position.z = -0.03;
         const plate = new T.Mesh(geo('box'), mat('paper').clone());
         plate.material.name = 'cb-sign-plate';
-        plate.scale.set(w * 0.62, h * 0.52, 0.02); plate.position.z = 0.05;
+        plate.scale.set(w * 0.96, h * 0.96, 0.02); plate.position.z = 0.05;
         plate.userData.type = 'sign-plate';
         g.add(frame, board, plate);
         g.position.set(x, y, z); g.rotation.y = ry || 0;
@@ -692,7 +761,18 @@
       for (let x = x0 + 0.25; x < x1 - 0.1; x += 0.42) for (let l = 0; l < 3; l++) jar(k, x, y + 0.14 + l * 0.5, -5.85, 0.6, l === 1 ? 'ceramic' : 'jarBrown');
       k.ab('timberMid', x0 + 0.2, y, zFront - 1.7, x1 - 0.3, y + 1.0, zFront - 1.2);
       k.ab('stoneDry', x0 + 0.15, y + 1.0, zFront - 1.75, x1 - 0.25, y + 1.06, zFront - 1.15);
-      for (let x = x0 + 0.4; x < x1 - 0.6; x += 0.5) k.cyl('ceramic', x, y + 1.06, zFront - 1.45, 0.07, 0.1);
+      const face=zFront-1.18;
+      for(let x=x0+.31;x<x1-.31;x+=.24)k.box('timberLight',x,y+.49,face,.034,.9,.04);
+      for(const h of [.09,.92])k.box('timberDark',cx-.05,y+h,face+.025,w-1.05,.085,.085);
+      k.box('kopi',cx,y+.51,face+.062,Math.min(w-1.4,1.32),.71,.075);
+      for (let x=x0+.55; x<x1-.75; x+=.44) {
+        k.cyl('ceramic',x,y+1.06,zFront-1.38,.135,.026);
+        k.cyl('ceramic',x,y+1.08,zFront-1.38,.084,.14);
+        k.cyl('jarBrown',x,y+1.22,zFront-1.38,.065,.008);
+      }
+      k.cyl('jarBrown',x1-.55,y+1.06,zFront-1.39,.186,.34,'taper');
+      k.cyl('ceramic',x1-.55,y+1.4,zFront-1.39,.18,.054);
+      k.ball('jarBrown',x1-.55,y+1.47,zFront-1.39,.095);
       sackStack(k, cx - 0.6, zFront - 3.6, 3, 2, 2);
       // roasting drum
       k.rod('iron', cx + w / 2 - 0.9, y + 0.8, zFront - 3.5, cx + w / 2 - 0.9, y + 0.8, zFront - 2.6, 0.32);
@@ -744,7 +824,9 @@
     k.part('five-foot-way');
     k.ab('stoneWet', -4.5, 0, zS, 4.5, 0.22, zF);
     k.ab('stoneDry', -4.5, 0, zF - 0.08, 4.5, 0.24, zF + 0.04); // kerb
-    for (let i = 0; i < 9; i++) k.ab(i % 2 ? 'floorTile' : 'floorEncaustic', -4.5 + i, 0.22, zS + 0.1, -3.5 + i, 0.235, zF - 0.15);
+    for (let i=0;i<18;i++) for(let j=0;j<3;j++) {
+      k.box('arcTile',-4.25+i*.5,.232,zS+.38+j*.56,.5,.025,.56);
+    }
 
     k.part('shop-floor');
     k.ab('floorTile', -4.3, 0, -6, 4.3, 0.2, zS);
@@ -760,6 +842,8 @@
     for (let i = 0; i <= bays; i++) {
       const x = Math.max(-4.25, Math.min(4.25, -4.5 + i * bw));
       pier(k, x, zF - 0.3, 0.22, H1, 0.44, wall);
+      for(const y of [.72,1.14])k.box('arcTile',x,y,zF-.066,.41,.41,.042);
+      for(const y of [.5,1.37,1.45])k.box('trim',x,y,zF-.3,.5,.055,.5);
     }
     k.ab('trim', -4.5, H1 - 0.05, zF - 0.55, 4.5, H1 + 0.38, zF + 0.02);
     k.ab('timberDark', -4.3, H1 - 0.12, zS, 4.3, H1 - 0.04, zF - 0.5); // ceiling boards
@@ -825,7 +909,11 @@
       k.ab('brick', 2.6, yE, -5.4, 3.3, yR + 1.0, -4.7);
       k.ab('trim', 2.5, yR + 1.0, -5.5, 3.4, yR + 1.12, -4.6);
       k.part('lanterns');
-      for (let b = 0; b < bays; b++) lantern(k, -4.5 + (b + 0.5) * bw, H1 - 0.75, zF - 0.3);
+      for (let b=0;b<bays;b++) for(const side of [-1,1]){
+        const x=-4.5+(b+.5)*bw+side*(bw/2-.6);
+        k.rod('black',x,H1-.52,zF,x,H1-.12,zF,.014);
+        lantern(k,x,H1-1.09,zF);
+      }
     }
     k.dynamic(d => d.sign(0, H1 + 0.18, zF + 0.07, hero ? 3.6 : 3.0, 0.5));
     k.dynamic(d => d.awning(-4.3, 4.3, H1 - 0.08, zF + 0.04, hero ? 1.5 : 1.2, 0.34, hero ? ['canvasWhite', 'canvasBlue'] : ['canvasWhite', 'canvasRed'], true));
@@ -1281,24 +1369,24 @@
   // -- 渡口码头: pier deck over water, pavilion with hipped roof, bollards, ticket booth, moored launch
   type('ferry-pier', '渡口码头：栈桥板面伸入水面、四坡瓦顶候船亭、系缆桩、售票亭、钟柱与靠泊渡船', (k, v) => {
     const big = v.variant === 'start';
-    riverPatch(k, -1.2, 3.8);
     k.part('quay');
     k.ab('stoneDry', -4.5, 0, -6, 4.5, 0.45, -0.6);
     k.ab('stoneWet', -4.5, -0.2, -0.6, 4.5, 0.45, -0.2);
     for (let i = 0; i < 4; i++) k.ab('stoneDry', -1.2, 0.45 - i * 0.12, -0.2 + i * 0.3, 1.2, 0.57 - i * 0.12, 0.1 + i * 0.3);
+    // The renderer supplies the real jetty and launch beyond the seawall.
+    // Keep the boarding apron level and clear for the merchants gathering here.
     k.part('pier-deck');
-    for (const x of [-3.6, -1.2, 1.2, 3.6]) for (const z of [0.6, 2.0, 3.4]) k.cyl('timberDark', x, -0.4, z, 0.14, 1.05);
-    for (let x = -4.0; x < 4.0; x += 0.24) k.ab('timberGrey', x, 0.55, -0.2, x + 0.21, 0.63, 3.6);
-    k.ab('timberDark', -4.05, 0.45, 3.55, 4.05, 0.6, 3.7);
-    for (const x of [-3.6, -1.2, 1.2, 3.6]) bollard(k, x, 0.63, 3.45);
-    k.put('black', 'torus', -4.0, 0.1, 3.75, 0.6, 0.6, 0.6, PI / 2);
+    for (const x of [-3.85,3.85]) bollard(k,x,0,.56);
+    for (let x=-4.1;x<4.1;x+=.23) k.ab('timberLight',x,0,.98,x+.215,.024,1.32);
     k.part('pavilion');
     const pw = big ? 7.2 : 5.4, pd = 3.2, pcz = -3.4;
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) pier(k, sx * (pw / 2 - 0.3), pcz + sz * (pd / 2 - 0.3), 0.45, 3.7, 0.36, 'trim', 'plasterGrey');
     k.ab('trim', -pw / 2, 3.6, pcz - pd / 2, pw / 2, 3.9, pcz + pd / 2);
     hipRoof(k, big ? 'tileGlazedGreen' : 'tileTerracotta', 0, pcz, pw + 1.0, pd + 1.2, 3.9, big ? 2.4 : 1.8, big ? 0.3 : 0.15);
     if (big) { k.cyl('trim', 0, 6.3, pcz, 0.35, 0.5, 'cyl6'); k.put('tileGlazedGreen', 'pyramid', 0, 6.8, pcz, 0.9, 0.9, 0.9); }
-    bench(k, -1.4, pcz - 0.6, 2.0); bench(k, 1.4, pcz - 0.6, 2.0);
+    k.at(0,.45,0,0,()=>{
+      for(const x of [-1.4,1.4]) bench(k,x,pcz-.6,2);
+    });
     k.part('ticket-booth');
     k.ab('timberMid', -4.3, 0.45, -5.9, -2.6, 2.7, -4.6);
     k.ab('glassDark', -4.0, 1.4, -4.6, -2.9, 2.2, -4.55);
@@ -1308,16 +1396,6 @@
     k.put('trim', 'cyl', 3.6, 3.95, -1.0, 0.7, 0.7, 0.2, PI / 2);
     k.put('black', 'cyl', 3.6, 3.95, -0.88, 0.55, 0.55, 0.04, PI / 2);
     lampPost(k, -3.6, -1.0, 3.2);
-    k.part('ferry-boat');
-    k.at(0.8, 0, 4.6, 0, () => {
-      k.put('plasterWhite', 'hip:0.55', 0, 0.55, 0, 6.2, -0.75, 1.6);
-      k.ab('shutterBlue', -2.5, 0.45, -0.82, 2.5, 0.6, 0.82);
-      k.ab('plasterWhite', -1.8, 0.6, -0.65, 1.4, 1.55, 0.65);
-      for (let x = -1.6; x < 1.3; x += 0.45) k.ab('glassDark', x, 1.0, 0.64, x + 0.3, 1.35, 0.67);
-      k.ab('shutterRed', -2.0, 1.55, -0.75, 1.6, 1.65, 0.75);
-      k.cyl('shutterRed', 0.9, 1.65, 0, 0.18, 0.6);
-      k.cyl('black', 0.9, 2.25, 0, 0.2, 0.1);
-    });
     k.dynamic(d => d.sign(0, 3.75, pcz + pd / 2 + 0.02, 2.6, 0.38));
   });
 
@@ -2287,7 +2365,7 @@
   function setLights(group, n) {
     const L = (group && group.userData.lights) || [];
     const count = n === true ? L.length : Math.max(0, Math.min(L.length, Number(n) || 0));
-    L.forEach((m, i) => { m.material = mat(i < count ? 'glow' : 'glassDark'); });
+    L.forEach((m, i) => { m.material = mat(i < count ? 'glow' : 'pane'); });
     return count;
   }
   // tint the signboard with the owner's colour (null resets)
@@ -2299,7 +2377,7 @@
   }
 
   globalThis.CityThreeBuildings = {
-    version: VERSION, build, builtTypes, typeOf, setLights, setOwner,
+    version: VERSION, build, builtTypes, typeOf, setLights, setDusk, setOwner,
     describe: name => DESCR[name],
   };
 })();

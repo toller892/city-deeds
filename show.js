@@ -1,10 +1,8 @@
 (() => {
   'use strict';
 
-  // Staged shows for major engine events. A show does not cut away from the board: the
-  // harbour camera drops to the shopfront where it happened and the building itself acts
-  // (harbour.stage). This module owns the timing, the sound cues and the captions, which
-  // sit around the objects on screen instead of in a box over the middle.
+  // Major events combine the harbour camera, shop animation, and a manga cut-in.
+  // All layers share the same skip, speed and cancellation lifecycle.
   // Each show is keyed by the log sequence number, so an event plays once per game.
   const world = globalThis.CityWorld;
   const Sprites = globalThis.CitySprites;
@@ -13,6 +11,10 @@
   const money = new Intl.NumberFormat('zh-CN');
   // base: 1× duration in ms. cues: [moment 0–1, sound]. Moments match the props in harbour.js.
   const kinds = {
+    encounter: { priority: 4, base: 3900, icon: 'lantern', kicker: '街头奇遇', cues: [[.02, 'swoosh']] },
+    boat: { priority: 5, base: 5400, icon: 'ship', kicker: '龙舟竞渡', cues: [[.04, 'swoosh']] },
+    tea: { priority: 5, base: 5400, icon: 'lantern', kicker: '拉茶擂台', cues: [[.04, 'swoosh']] },
+    drum: { priority: 5, base: 4900, icon: 'lantern', kicker: '南洋鼓王', cues: [[.04, 'swoosh']] },
     monsoon: { priority: 5, base: 4200, icon: 'monsoon', kicker: '季风压港', cues: [[0.02, 'wind'], [0.12, 'rain'], [0.2, 'thunder']] },
     lantern: { priority: 5, base: 4000, icon: 'lantern', kicker: '雨停 · 夜市开灯', cues: [[0.1, 'lantern'], [0.3, 'lantern'], [0.5, 'coins']] },
     delivery: { priority: 4, base: 3900, icon: 'ship', kicker: '货船交单', cues: [[0.14, 'crate'], [0.5, 'horn'], [0.62, 'coins']] },
@@ -111,6 +113,7 @@
     const history = [];
     let queue = [];
     let current = null;
+    let clearComic = null;
     let frameRequest = 0;
     let timer = 0;
     let cueTimers = [];
@@ -147,7 +150,21 @@
         tile: Number.isInteger(data.tile) ? data.tile : game.players.find(item => item.id === player)?.position ?? 0,
         where: shop || '',
       };
-      if (event.type === 'monsoon') {
+      if (type === 'encounter') {
+        show.encounter = data;
+        show.title = data.title;
+        show.who = name;
+        show.amount = data.effect;
+        show.amountValue = data.delta;
+        show.text = data.story;
+      } else if (globalThis.CityGame.arcades[event.type]) {
+        show.title = globalThis.CityGame.arcades[event.type] + ' · ' + data.label;
+        show.who = name;
+        show.arcade = data;
+        show.amount = (data.delta > 0 ? '+' : data.delta < 0 ? '−' : '') + money.format(Math.abs(data.delta)) + ' 元';
+        show.amountValue = data.delta;
+        show.text = event.text;
+      } else if (event.type === 'monsoon') {
         show.tile = nightMarket();
         show.title = '季风压港';
         show.subtitle = '摊主拉下帆布';
@@ -173,14 +190,16 @@
         show.who = name;
       } else if (event.type === 'finish') {
         const winner = player ? (traders[player]?.name || player) : '';
-        show.title = winner + '赢得本季榜首';
+        const entrants = new Map(game.events.filter(e => e.type === 'agent_joined').map(e => [e.player, e.data.agentName]));
+        show.champion = entrants.get(player);
+        show.title = winner + '夺冠';
         const top = data.ranking?.[0];
         show.amount = top ? '净资产 ' + money.format(top.netWorth) + ' 元' : '';
         show.amountValue = 0;
-        show.text = `${data.reason || '本季结束'}。现金加铺位账面价值为净资产；未交的船期货单作废。`;
+        show.text = `${data.reason || '本季结束'}，${winner}以净资产 ${money.format(top?.netWorth ?? 0)} 元胜出，共交付 ${top?.deliveries ?? 0} 张货单。`;
         show.ranking = data.standings || data.ranking || [];
         show.items = show.ranking.map((item, i) => ({
-          id: item.id, text: `${i + 1}. ${(traders[item.id]?.name || item.id)}${item.bankrupt ? '（已退市）' : ''} · 交单 ${item.deliveries} 张`,
+          id: item.id, text: `${i + 1}. ${(traders[item.id]?.name || item.id)}${entrants.has(item.id) ? ' / ' + entrants.get(item.id) : ''}${item.bankrupt ? '（已退市）' : ''} · 交单 ${item.deliveries} 张`,
           value: item.bankrupt ? '—' : money.format(item.netWorth) + ' 元',
         }));
         show.who = winner;
@@ -329,7 +348,8 @@
     function tick(now) {
       frameRequest = 0;
       if (!current) return;
-      if (current.sticky || now - hookAt > 120) layoutTags(null);
+      if (current.sticky) return;
+      if (now - hookAt > 120) layoutTags(null);
       frameRequest = requestAnimationFrame(tick);
     }
 
@@ -344,6 +364,11 @@
       const sound = audio();
       if (!sound) return;
       cueTrack = sound.scene();
+      // Full-screen harbour shots without a printed frame get their own arrangement.
+      const harbourTheme = { delivery: 'boat', restock: 'tea', rent: 'trade' }[show.type];
+      if (harbourTheme) cueTrack.cue('arcadeScore', {
+        theme: harbourTheme, seconds: show.duration / 1000, variation: show.sequence % 2,
+      });
       const list = show.card === 'awning' ? awningCues : kinds[show.type].cues || [];
       for (const [moment, cue] of list) {
         const at = reduced ? Math.min(1, moment) * 600 : moment * show.duration;
@@ -369,7 +394,7 @@
       if (show.subtitle) title.append(element('small', '', show.subtitle));
       who.replaceChildren();
       if (show.player) who.append(crest(show.player));
-      who.append(element('span', '', show.who || ''));
+      who.append(element('span', '', show.champion ? 'Agent · ' + show.champion : show.who || ''));
       amount.textContent = show.amount || '';
       amount.dataset.label = amountLabels[show.type] || '';
       amount.className = 'show-tag show-amount' + (show.amountValue < 0 ? ' is-loss' : show.amountValue > 0 ? ' is-gain' : '');
@@ -416,11 +441,13 @@
         who.classList.toggle('is-in', Boolean(show.who));
       } else {
         harbour?.setSafeMode('full');
-        harbour?.stage({
+        if (show.arcade || show.encounter) harbour?.stage(null);
+        else harbour?.stage({
           type: show.type, tile: show.tile, player: show.player, creditor: show.creditor, card: show.card,
           goods: show.goods, duration: show.duration, reduced,
         });
       }
+      clearComic = globalThis.CityComic?.cutIn(root, show, skipCurrent);
       schedule(show);
       cancelAnimationFrame(frameRequest);
       frameRequest = requestAnimationFrame(tick);
@@ -434,7 +461,17 @@
       onChange?.(true);
     }
 
+    function skipCurrent() {
+      if (current?.sticky && root.querySelector('.comic')) {
+        clearComic?.();
+        clearComic = null;
+        skipButton.focus({ preventScroll: true });
+      } else next(false);
+    }
+
     function close() {
+      clearComic?.();
+      clearComic = null;
       clearTimeout(timer);
       cueTimers.forEach(clearTimeout);
       cueTimers = [];
@@ -500,7 +537,7 @@
 
     skipButton.addEventListener('click', event => {
       event.stopPropagation();
-      next(false);
+      skipCurrent();
     });
     harbour?.onStage(anchors => {
       hookAt = performance.now();
@@ -528,8 +565,16 @@
         // of the game and the weather turns.
         const limit = speed <= 1 ? 3 : speed <= 2 ? 2 : 1;
         let full = [];
-        if (speed <= 2) full = candidates.slice(0, limit);
+        if (speed <= 2) {
+          full = candidates.slice(0, limit);
+          const street = candidates.find(item => item.encounter);
+          if (street && !full.includes(street)) full[limit - 1] = street;
+        }
         else if (first || major) full = [major || candidates[0]];
+        // The arcade scores and weather affect a spectator's understanding even at 8×.
+        for (const entry of candidates) {
+          if (['drum', 'boat', 'tea', 'monsoon', 'lantern'].includes(entry.type) && !full.includes(entry)) full.push(entry);
+        }
         if (full.length && candidates.length > full.length) {
           const last = full[full.length - 1];
           last.items = [...(last.items || []), ...candidates.filter(item => !full.includes(item)).map(item => ({
@@ -547,7 +592,7 @@
       },
       skip() {
         if (!current) return false;
-        next(false);
+        skipCurrent();
         return true;
       },
       clear() {

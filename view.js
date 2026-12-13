@@ -13,7 +13,8 @@
   const pips = [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]];
   // Same order as the harbour scene's district bands so colours match across views.
   const districtPalette = ['#2f9a96', '#3a5fa8', '#d0533f', '#8a5a32', '#4f8a4a', '#c08a1e', '#8e3b6b', '#5f7480'];
-  const majorTypes = new Set(['monsoon', 'lantern', 'delivery', 'bankruptcy', 'finish', 'buy', 'upgrade', 'order_expired']);
+  const arcadeName = index => globalThis.CityGame.arcades[world.tiles[index]?.arcade];
+  const majorTypes = new Set(['drum', 'tea', 'boat', 'monsoon', 'lantern', 'delivery', 'bankruptcy', 'finish', 'buy', 'upgrade', 'order_expired']);
   const quietTypes = new Set(['model_request', 'model_received', 'model_accepted', 'model_rejected', 'fallback']);
   const LOG_KEEP = 160;
   const money = new Intl.NumberFormat('zh-CN');
@@ -806,7 +807,11 @@
         if (!cell || cell.key === key) return;
         cell.key = key;
         const property = tile.type === 'property';
-        cell.base.style.fill = property ? districtColor(d) : '#e8dcc0';
+        cell.base.style.fill = property ? districtColor(d) : arcadeName(index) ? '#ffd33c' : '#e8dcc0';
+        if (arcadeName(index)) {
+          cell.base.style.stroke = '#ff6233';
+          cell.base.style.strokeWidth = '1.6';
+        }
         cell.base.style.fillOpacity = property ? (tile.owner ? 1 : 0.55) : 0.85;
         if (tile.owner) {
           cell.owner.style.fill = palette(tile.owner).T;
@@ -818,7 +823,7 @@
         cell.ring.setAttribute('visibility', ring ? 'visible' : 'hidden');
         cell.countText.textContent = here.length > 1 ? String(here.length) : here.length ? traders[here[0].id]?.mark || '·' : '';
         cell.countText.setAttribute('visibility', here.length ? 'visible' : 'hidden');
-        cell.title.textContent = [number(index) + ' ' + tile.name, property ? districtName(d) : types[tile.type],
+        cell.title.textContent = [number(index) + ' ' + tile.name, arcadeName(index) || (property ? districtName(d) : types[tile.type]),
           tile.owner ? '东家 ' + traders[tile.owner]?.name + ' ' + tile.level + ' 级' : property ? '空铺' : '',
           here.length ? '停驻 ' + here.map(player => player.name).join('、') : ''].filter(Boolean).join(' · ');
       });
@@ -906,7 +911,7 @@
         if (world.goods[tile.good]) good.append(goodIcon(tile.good, 1, true), document.createTextNode(world.goods[tile.good].name));
         facts.append(ownerFact, element('span', 'fact', rentText(game, tile)), good);
       } else {
-        facts.append(element('span', 'fact', (typeInfo[tile.type] || tile.type) + (tile.drain && game.weather.kind === 'rain' ? ' · 落雨加收 ' + world.weather.drainSurcharge + ' 元' : '')));
+        facts.append(element('span', 'fact', (arcadeName(index) ? '★ 停靠挑战 · ' + arcadeName(index) : typeInfo[tile.type] || tile.type) + (tile.drain && game.weather.kind === 'rain' ? ' · 落雨加收 ' + world.weather.drainSurcharge + ' 元' : '')));
       }
       const who = element('div', 'info-who');
       if (visitors.length) {
@@ -1100,7 +1105,8 @@
         cell.node.className = 'tile' + (property ? '' : ' special ' + tile.type) + (active ? ' occupied' : '') +
           (tracked?.position === index ? ' tracked' : '') + (selected === index ? ' selected' : '');
         const top = element('div', 'tile-top');
-        top.append(element('span', 'tile-num', number(index)), element('span', 'zone', property ? money.format(tile.price) + '元' : types[tile.type] || ''));
+        top.append(element('span', 'tile-num', number(index)), element('span', 'zone', property ? money.format(tile.price) + '元' : arcadeName(index) || types[tile.type] || ''));
+        cell.node.classList.toggle('arcade-site', Boolean(arcadeName(index)));
         const bottom = element('div', 'tile-bottom');
         if (tile.owner) bottom.append(colors(element('span', 'tile-owner', (traders[tile.owner]?.mark || '') + (tile.level ? ' ' + tile.level + '级' : '')), tile.owner));
         else bottom.append(property && world.goods[tile.good] ? element('span', 'tile-good', world.goods[tile.good].name) : element('span'));
@@ -1109,9 +1115,9 @@
           bottom.append(badge);
         }
         cell.node.replaceChildren(top, element('strong', 'tile-name', tile.name), bottom);
-        cell.node.title = number(index) + ' ' + tile.name + (visitors.length ? ' · ' + visitors.map(player => player.name).join('、') : '') + ' · 双击在港景中定位';
+        cell.node.title = number(index) + ' ' + tile.name + (arcadeName(index) ? ' · ' + arcadeName(index) : '') + (visitors.length ? ' · ' + visitors.map(player => player.name).join('、') : '') + ' · 双击在港景中定位';
         setAttr(cell.node, 'aria-label', [number(index), tile.name, districtName(d), property ? '' : types[tile.type],
-          tile.owner ? traders[tile.owner]?.name + tile.level + '级' : property ? '售价 ' + tile.price + ' 元' : typeInfo[tile.type],
+          tile.owner ? traders[tile.owner]?.name + tile.level + '级' : property ? '售价 ' + tile.price + ' 元' : arcadeName(index) || typeInfo[tile.type],
           visitors.length ? visitors.length + ' 家停驻：' + visitors.map(player => player.name).join('、') : ''].filter(Boolean).join('，'));
       });
       boardHeads.forEach((row, d) => {
@@ -1209,6 +1215,7 @@
         game.turn || busy || running ? (pending ? '本手 · ' : '待掷骰 · ') + (current?.name || '') : '雨歇，瓜拉湾开市');
       const tileName = pending ? game.tiles[pending.tile]?.name : game.tiles[current?.position]?.name;
       setText(byId('instruction'), finished ? '本季结算 · 可导出完整战报' : pending ?
+        globalThis.CityGame.arcades[pending.kind] ? tileName + ' · ' + globalThis.CityGame.arcades[pending.kind] + '，等待出招' :
         tileName + ' · 待决定是否' + (pending.kind === 'upgrade' ? '升级' : '买铺') + '（' + money.format(pending.cost) + ' 元）' :
         game.turn || busy || running ? (tileName || '瓜拉湾') + ' · 等待掷骰' :
           game.players.length + ' 家商号从' + (game.tiles[0]?.name || '渡口') + '出发 · 点名册看账本');

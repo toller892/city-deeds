@@ -296,6 +296,103 @@
     dealOrder(state, player, '接下新货单');
   }
 
+  // Only ordinary shops roll for a street encounter. Each offer, including
+  // the two story endings, is settled here before the model sees its choices.
+  const encounterPct = 15;
+  const encounters = [
+    { id: 'coins', title: '路拾金币', label: 'REZEKI', art: 'fortune-top', weight: 15, cash: 25,
+      story: '五脚基的石缝里闪着金光，竟是一把旧金币！' },
+    { id: 'thief', title: '小偷出没', label: 'PENYELUK SAKU', art: 'fortune-bottom', weight: 13, cash: -35,
+      story: '挤过夜市才发现钱袋没了！下次停在商铺，街坊有三分之一的机会帮你追回。' },
+    { id: 'monkey', title: '猴王截货', label: 'MONYET', art: 'marketday-top', weight: 9, cargo: -1,
+      story: '树上一只长尾猴荡了下来，顺手从货篮里捞了一份吃的！' },
+    { id: 'wok', title: '夜市爆单', label: 'CHAR KUEY TEOW', art: 'marketday-bottom', weight: 8, cash: 36,
+      story: '炒粿条香飘半条街，码头工人加订了两大锅宵夜。' },
+    { id: 'wallet', title: '拾金不昧', label: 'AMANAH', art: 'market-top', weight: 6,
+      story: '捡到钱包交给了茶室老板。下次停在商铺，失主会送来谢礼。' },
+    { id: 'supply', title: '街坊送货', label: 'JIRAN BAIK', art: 'market-top', weight: 7, cargo: 1,
+      story: '隔壁店主看了看你的船期货单，替你补上一份缺货。' },
+    { id: 'rain', title: '骤雨漏棚', label: 'HUJAN LEBAT', art: 'festival-bottom', weight: 8, cash: -24,
+      story: '一场急雨打穿了旧雨棚，只好请师傅赶来补漏。' },
+    { id: 'float', title: '花车巡游', label: 'PERARAKAN', art: 'festival-top', weight: 5, cash: 12,
+      story: '巡游队伍带来了客人。每间自家店多赚 8 元，最多算三间。' },
+    { id: 'taxi', title: '三轮绕路', label: 'BECA', art: 'market-bottom', weight: 7, cash: -18,
+      story: '庙会封街，载货三轮车绕了半个老城，多收一程车费。' },
+    { id: 'ice', title: '刨冰晒化', label: 'AIS KACANG', art: 'market-bottom', weight: 6, cash: -22,
+      story: '烈日晒化了摊上一桶刨冰，得再买一大块冰。' },
+    { id: 'kopi', title: '咖啡飘香', label: 'KOPI PUTIH', art: 'tea-top', weight: 5, cash: 20,
+      story: '怡保白咖啡刚出炉，早班船客把最后一袋也买走了。' },
+    { id: 'break', title: '茶杯落地', label: 'PECAH', art: 'tea-bottom', weight: 7, cash: -20,
+      story: '拉茶师傅转身太快，整盘杯子摔碎了。赶紧补买一套。' },
+    { id: 'basket', title: '藤篮散架', label: 'BAKUL ROTAN', art: 'market-bottom', weight: 7, cash: -28,
+      story: '搬货时篮底突然脱线，幸好巷口有位编藤师傅还没收摊。' },
+    { id: 'show', title: '鼓队捧场', label: 'GENDANG', art: 'drum', weight: 4, cash: 28,
+      story: '鼓队在门口加演了一曲，围观的人顺道买光了娘惹糕。' },
+    { id: 'lantern', title: '花灯头彩', label: 'PESTA TANGLUNG', art: 'honors-bottom', weight: 2, cash: 66, rare: true,
+      story: '店里用旧藤篮改造的花灯，拿下了海峡灯会头奖！' },
+    { id: 'treasure', title: '沉船遗金', label: 'HARTA KARUN', art: 'fortune-top', weight: 1, cash: 98, rare: true,
+      story: '老船匠认出你淘来的铜盒，里面竟藏着一卷海峡古币！' },
+    { id: 'thanks', title: '失主登门', label: 'TERIMA KASIH', art: 'honors-bottom', cash: 55, follow: true,
+      story: '钱包的主人沿街找到了你，亲手送来一封谢礼。' },
+    { id: 'recover', title: '钱袋归来', label: 'DIJUMPAI', art: 'fortune-top', follow: true,
+      story: '街坊在巴刹出口追回了钱袋，点了点，分文不少！' },
+  ];
+
+  function streetEncounter(state, player, tile) {
+    // Deriving a separate stream per seat and round keeps dice, arcade puzzles and orders independent.
+    const stream = { rng: 2166136261 };
+    for (const c of ['street', state.seed, state.round, player.id, player.position].join('/')) {
+      stream.rng = Math.imul(stream.rng ^ c.charCodeAt(0), 16777619) >>> 0;
+    }
+    const pending = player.streetStory;
+    delete player.streetStory;
+    const follow = pending?.id === 'wallet' ? 'thanks' :
+      pending?.id === 'thief' && draw(stream, 3) === 0 ? 'recover' : null;
+    if (!follow && draw(stream, 100) >= encounterPct) return;
+    // Spare rent already owed. No random loss can force liquidation.
+    const rent = tile.owner && tile.owner !== player.id ? rentFor(state, tile) : 0;
+    const spendable = Math.max(0, player.cash - rent);
+    const edible = ['kopi', 'kuih', 'food'].filter(k => player.cargo[k] > 0);
+    const short = Object.keys(orderStatus(state, player.id)?.missing || {}).filter(k => player.cargo[k] < cargoCap);
+    let card = encounters.find(c => c.id === follow);
+    if (!card) {
+      const pool = encounters.filter(c => c.weight && ((c.cash ?? 0) >= 0 || spendable > 0)
+        && (c.id !== 'wallet' || state.round < state.maxRounds)
+        && (c.cargo !== 1 || short.length) && (c.cargo !== -1 || edible.length));
+      let ticket = draw(stream, pool.reduce((sum,c) => sum + c.weight, 0));
+      card = pool.find(c => (ticket -= c.weight) < 0);
+    }
+    let value = card.cash || 0;
+    if (card.id === 'coins') value = 10 + 5 * draw(stream, 8);
+    if (card.id === 'float') value += Math.min(3, state.tiles.filter(t => t.owner === player.id).length) * 8;
+    if (card.id === 'recover') value = pending.lost;
+    const before = player.cash;
+    const delta = Math.max(-spendable, value) || 0;
+    player.cash += delta;
+    const data = { id: card.id, title: card.title, tile: player.position, before, delta, balance: player.cash,
+      source: 'engine', story: card.story, ...(follow ? { previousTurn: pending.turn } : {}) };
+    if (delta > 0) data.amount = delta;
+    if (delta < 0) data.paid = -delta;
+    if (card.cargo) {
+      const options = card.cargo > 0 ? short : edible;
+      const good = options[draw(stream, options.length)];
+      player.cargo[good] += card.cargo;
+      data.cargo = { good, delta: card.cargo, held: player.cargo[good] };
+      data.effect = world.goods[good].name + (card.cargo > 0 ? ' +1' : ' −1');
+    } else if (card.id === 'wallet') {
+      data.effect = '等候谢礼';
+      player.streetStory = { id: card.id, turn: state.turn };
+    } else {
+      data.effect = (delta > 0 ? '+' : '−') + Math.abs(delta) + ' 元';
+      if (card.id === 'thief') {
+        if (state.round < state.maxRounds) player.streetStory = { id: card.id, turn: state.turn, lost: -delta };
+        else data.story = '夜市人潮散去，小偷带着钱袋消失在巷口。';
+      }
+    }
+    record(state, 'encounter', player.id, player.name + '遇到「' + card.title + '」' + data.effect +
+      '。' + data.story + ' 余额 ' + data.balance + ' 元。', data);
+  }
+
   function resolveProperty(state, player, tile) {
     if (tile.owner && tile.owner !== player.id) {
       const owner = playerById(state, tile.owner);
@@ -315,7 +412,7 @@
       record(state, 'visit', player.id, `${label}${tile.name}需 ${cost} 元，现款不足。`, { tile: player.position });
       return;
     }
-    const id = `${state.seed}-${state.turn}-${player.id}`;
+    const id = `shop-${state.turn}-${player.id}`;
     state.pending = { id, player: player.id, tile: player.position, kind, cost, choices: [kind, 'pass'] };
     state.phase = 'decision';
     record(state, 'offer', player.id, `${player.name}可支付 ${cost} 元${label}${tile.name}。`,
@@ -411,6 +508,7 @@
     switch (tile.type) {
       case 'property':
         gainCargo(state, player, tile.good, tile.name);
+        streetEncounter(state, player, tile);
         resolveProperty(state, player, tile);
         break;
       case 'fee': {
@@ -419,6 +517,10 @@
           `向${tile.name}缴费${surcharge ? '（落雨清沟加收）' : ''}`);
         break;
       }
+      case 'rest':
+        // Only the landing tile can open a challenge. Old room saves predate tile.arcade.
+        offerArcade(state, player, world.tiles[player.position].arcade);
+        break;
       case 'event':
         noticeCard(state, player, tile);
         break;
@@ -432,6 +534,7 @@
     const offer = state.pending;
     if (!offer || offer.player !== state.current || !offer.choices.includes(action)) return false;
     const player = playerById(state, offer.player);
+    if (arcades[offer.kind]) return resolveArcade(state, player, offer, action, meta);
     const tile = state.tiles[offer.tile];
     let text;
     if (action === 'pass') {
@@ -461,9 +564,129 @@
     return true;
   }
 
+  const arcades = Object.freeze({ drum: '南洋鼓王', boat: '龙舟竞渡', tea: '拉茶擂台' });
+  const routes = { boat_start: [3, 2, 1], boat_even: [2, 2, 2], boat_finish: [1, 2, 3], boat_middle: [1, 4, 1] };
+  // A private deterministic stream keeps all arcade choices independent of dice and freight.
+  function arcadeStream(state) {
+    return { rng: (state.rng ^ Math.imul(state.turn + 1, 0x9e3779b1)) >>> 0 };
+  }
+
+  function arcadePuzzle(kind, stream, weather) {
+    if (kind === 'drum') {
+      const rain = weather === 'rain';
+      const lights = weather === 'lantern';
+      return {
+        plans: {
+          drum_steady: { label: '稳打', hitPct: rain ? [80, 70, 60] : [85, 75, 65], payouts: [-15, -15, 20, 40] },
+          drum_rush: { label: '强攻', hitPct: rain ? [60, 45, 30] : lights ? [80, 70, 55] : [70, 55, 40], payouts: [-30, -30, 60, 100] },
+        },
+        rules: '三鼓独立判定。hitPct 为每鼓命中率（%），payouts 依次为中 0、1、2、3 鼓的净收益。',
+      };
+    }
+    if (kind === 'boat') {
+      // The three legs share six strokes. Surplus effort cannot be carried to the next leg.
+      const current = Object.values(routes)[draw(stream, 4)].slice();
+      return {
+        challenge: { current },
+        plans: {
+          boat_start: { label: '抢先', strokes: routes.boat_start },
+          boat_even: { label: '匀速', strokes: routes.boat_even },
+          boat_finish: { label: '冲刺', strokes: routes.boat_finish },
+          boat_middle: { label: '破浪', strokes: routes.boat_middle },
+        },
+        rules: '三段水流各需 current 指定的桨数，选一套 strokes。每段单算，富余不抵缺口。总缺桨 0、1、2 及以上分别得 +65、+10、−25 元。',
+      };
+    }
+    if (kind === 'tea') {
+      // Ratios are represented by integer parts, so the recipe test is exact.
+      const recipes = [3, 2, 1];
+      const popular = draw(stream, 3);
+      const ratios = [recipes[popular], recipes[popular], recipes[(popular + 1 + draw(stream, 2)) % 3]];
+      const index = draw(stream, 3);
+      [ratios[index], ratios[2]] = [ratios[2], ratios[index]];
+      const orders = ratios.map(ratio => {
+        const milk = draw(stream, 3) + 1;
+        return [ratio * milk, milk];
+      });
+      return {
+        challenge: { orders },
+        plans: {
+          tea_bold: { label: '浓茶', mix: [3, 1] },
+          tea_classic: { label: '经典', mix: [2, 1] },
+          tea_milky: { label: '奶香', mix: [1, 1] },
+        },
+        rules: '三张订单 orders 每张为 [茶份数, 奶份数]。选一壶 mix 匹配最多人的茶奶比例。至少两人满意赢 50 元，否则亏 20 元。',
+      };
+    }
+    return null;
+  }
+
+  function offerArcade(state, player, kind) {
+    if (!arcades[kind]) return;
+    const puzzle = arcadePuzzle(kind, arcadeStream(state), state.weather.kind);
+    const id = kind + '-' + state.turn + '-' + player.id;
+    const choices = [...Object.keys(puzzle.plans), 'pass'];
+    state.pending = { ...puzzle, id, player: player.id, tile: player.position, kind, cost: 0, choices,
+      rules: puzzle.rules + ' pass 免费跳过。损失以当前现金为限。' };
+    state.phase = 'decision';
+    const options = Object.values(puzzle.plans).map(plan => plan.label).join('、');
+    record(state, 'offer', player.id, player.name + '遇到「' + arcades[kind] + '」，可选' + options + '或跳过。',
+      { tile: player.position, kind, plans: puzzle.plans, challenge: puzzle.challenge }, id);
+  }
+
+  function scoreArcade(offer, action, stream) {
+    const plan = offer.plans[action];
+    if (action === 'pass') return { beats: [], hits: 0, delta: 0, summary: '跳过' };
+    if (offer.kind === 'boat') {
+      const gaps = offer.challenge.current.map((need, i) => Math.max(0, need - plan.strokes[i]));
+      const shortage = gaps.reduce((a, b) => a + b, 0);
+      const beats = gaps.map(gap => gap === 0);
+      return { beats, hits: beats.filter(Boolean).length, shortage, delta: [65, 10][shortage] ?? -25,
+        summary: shortage ? '少划 ' + shortage + ' 桨' : '三段全速' };
+    }
+    const tea = offer.kind === 'tea';
+    const beats = tea ? offer.challenge.orders.map(([a, b]) => a * plan.mix[1] === b * plan.mix[0])
+      : plan.hitPct.map(pct => draw(stream, 100) < pct);
+    const hits = beats.filter(Boolean).length;
+    const delta = tea ? (hits >= 2 ? 50 : -20) : plan.payouts[hits];
+    return { beats, hits, delta, summary: tea ? hits + ' 位客人满意' : '命中 ' + hits + ' / 3 鼓' };
+  }
+
+  function resolveArcade(state, player, offer, action, meta) {
+    const plan = offer.plans[action];
+    const skipped = action === 'pass';
+    const score = scoreArcade(offer, action, arcadeStream(state));
+    const delta = Math.max(-player.cash, score.delta);
+    player.cash += delta;
+    const title = arcades[offer.kind];
+    const text = skipped ? player.name + '跳过「' + title + '」，余额不变。'
+      : `${player.name}在「${title}」选择${plan.label}，${score.summary}，${delta > 0 ? '赢得' : '扣除'} ${Math.abs(delta)} 元，余额 ${player.cash} 元。`;
+    record(state, skipped ? 'pass' : offer.kind, player.id, text, {
+      kind: offer.kind, tile: offer.tile, action, label: plan?.label || '跳过', challenge: offer.challenge,
+      ...score, delta, balance: player.cash, amount: Math.abs(delta),
+      ...(delta < 0 ? { paid: -delta } : {}), source: meta?.source ?? 'local',
+      model: meta?.model ?? null, requestId: meta?.requestId ?? null, reason: meta?.reason ?? '',
+    }, offer.id);
+    endTurn(state);
+    return true;
+  }
+
   function localDecision(state, strategy = 'steady') {
     const offer = state.pending;
     if (state.phase !== 'decision' || !offer) return { action: 'pass', reason: '当前没有待决策地块。' };
+    if (offer.kind === 'boat' || offer.kind === 'tea') {
+      const entries = Object.keys(offer.plans);
+      const action = entries.sort((a, b) => scoreArcade(offer, b).delta - scoreArcade(offer, a).delta)[0];
+      return { action, reason: offer.kind === 'boat' ? '把六桨分给三段水流，尽量不缺桨。' : '选出能满足最多客人的茶奶比例。' };
+    }
+    if (offer.kind === 'drum') {
+      const cash = playerById(state, offer.player).cash;
+      if (cash < 80 || (strategy === 'cash' && cash < 280)) return { action: 'pass', reason: '留钱周转，跳过鼓赛。' };
+      if (state.weather.kind !== 'rain' && (strategy === 'expand' || state.weather.kind === 'lantern')) {
+        return { action: 'drum_rush', reason: '趁天气好，强攻争取三连击。' };
+      }
+      return { action: 'drum_steady', reason: '稳打提高命中率，最多损失 15 元。' };
+    }
     const reserve = strategy === 'expand' ? 0 : strategy === 'cash' ? 280 : 120;
     const remaining = playerById(state, offer.player).cash - offer.cost;
     if (remaining < reserve) return { action: 'pass', reason: `保留 ${reserve} 元周转金。` };
@@ -471,11 +694,11 @@
   }
 
   const rules = {
-    openingCash, circuitIncome, maintenanceFee, cargoCap, orderWindow, dockRestock, maxRounds,
+    encounterPct, openingCash, circuitIncome, maintenanceFee, cargoCap, orderWindow, dockRestock, maxRounds,
     minPlayers, defaultPlayers, maxPlayers, nightMarket, docks: docks.slice(),
     tiles: world.tiles.length, districts: world.districts.length,
   };
-  const api = { create, roll, applyDecision, localDecision, netWorth, rentFor, orderStatus, goodsText, rules };
+  const api = { encounters, arcades, arcadePuzzle, scoreArcade, create, roll, applyDecision, localDecision, netWorth, rentFor, orderStatus, goodsText, rules };
   globalThis.CityGame = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

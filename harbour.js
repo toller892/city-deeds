@@ -299,7 +299,9 @@
         const number = document.createElement('small');
         number.textContent = String(index).padStart(2, '0');
         const name = document.createElement('span');
-        name.textContent = tile.name;
+        const arcade = globalThis.CityGame.arcades[world.tiles[index]?.arcade];
+        name.textContent = arcade || tile.name;
+        if (arcade) button.dataset.arcade = world.tiles[index].arcade;
         const owner = document.createElement('span');
         owner.className = 'hb-owner';
         owner.hidden = true;

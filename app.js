@@ -41,6 +41,12 @@
   let speed = [1, 2, 4, 8].includes(Number(params.get('speed'))) ? Number(params.get('speed')) : 1;
   let timer;
   let scheduleToken = 0;
+  const practice = document.getElementById('arcade-open');
+  practice.onclick = () => {
+    if (watchRoom !== null || busy || view.showing) return;
+    if (running) start();
+    void CityComic.play({ signal: interruption.signal });
+  };
 
   function choiceList(id) {
     const account = slots[id];
@@ -56,6 +62,8 @@
   }
 
   function draw() {
+    practice.disabled = busy;
+    practice.hidden = watchRoom !== null;
     view.render({
       game, playerCount, settings, speed, running, busy: busy || watchRoom !== null, online, logs,
       commanders: watchRoom === null ? Object.fromEntries(game.players.map(player => [player.id, choiceList(player.id)])) : {},
@@ -122,9 +130,13 @@
     const reset = !roomState || incoming.turn < game.turn || incoming.events.length < eventCursor;
     const catchUp = reset || document.hidden || incoming.turn - game.turn > 1 || incoming.events.length - eventCursor > 28;
     const firstFresh = eventCursor;
-    // Keep one external purchase visible when the latest poll also includes local turns, as
-    // long as the acting merchant is still standing at that shop.
-    const featured = reset || document.hidden ? -1 : incoming.events.slice(firstFresh).findLastIndex(event =>
+    // Fast MCP seats can finish several turns between polls. Keep the latest
+    // arcade result ahead of an ordinary purchase, then show the season finale.
+    const visible = !reset && !document.hidden;
+    const batch = incoming.events.slice(firstFresh);
+    const arcade = visible ? batch.findLastIndex(event => CityGame.arcades[event.type]) : -1;
+    const highlight = !visible || arcade >= 0 ? arcade : batch.findLastIndex(event => event.type === 'encounter');
+    const featured = !visible || highlight >= 0 ? highlight : batch.findLastIndex(event =>
       ['buy', 'upgrade'].includes(event.type) && event.data?.source === 'external-agent' &&
       incoming.players.some(player => player.id === event.player && player.position === event.data.tile));
     if (reset) {
@@ -138,7 +150,8 @@
     speed = featured >= 0 ? 2 : 4;
     const fresh = collectEvents({ reset, refresh: true, silent: catchUp, skipVisuals: catchUp });
     draw();
-    const replay = featured >= 0 ? [fresh[featured]] : catchUp ? [] : fresh;
+    const replay = catchUp ? fresh.filter((event, index) =>
+      index === featured || (visible && ['finish', 'monsoon'].includes(event.type))) : fresh;
     if (!replay.length || data.status === 'lobby') return;
     roomPresenting = true;
     void view.present(replay, game, interruption.signal)
@@ -184,7 +197,7 @@
       round: game.round,
       maxRounds: game.maxRounds,
       seats: game.players.length,
-      pending: { id: pending.id, player: pending.player, kind: pending.kind, cost: pending.cost, choices: pending.choices },
+      pending: { id: pending.id, player: pending.player, kind: pending.kind, cost: pending.cost, choices: pending.choices, plans: pending.plans, challenge: pending.challenge, rules: pending.rules },
       landed: {
         index: pending.tile, name: tile.name, district, districtName: CityView.districtName(district),
         price: tile.price, level: tile.level, rent: tile.rent, currentRent: CityGame.rentFor(game, tile),
@@ -403,7 +416,7 @@
       report.room = { matchId: roomState.matchId, status: roomState.status, entrants: roomState.entrants };
       report.externalAgentUsage = {
         requests: count('agent_turn'),
-        accepted: logs.filter(log => log.data?.source === 'external-agent' && ['buy', 'upgrade', 'pass'].includes(log.type)).length,
+        accepted: logs.filter(log => log.data?.source === 'external-agent' && ['buy', 'upgrade', 'pass', ...Object.keys(CityGame.arcades)].includes(log.type)).length,
         fallback: count('fallback'),
       };
     }
