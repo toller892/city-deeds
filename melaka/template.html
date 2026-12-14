@@ -40,7 +40,12 @@ button:disabled{cursor:wait;opacity:.72}.round{border-radius:50%;width:42px;heig
 <button id="atlas" title="对照 8 个街区的原版棋盘">原版全图 ↗</button><button id="setup" title="新局、实战回放与联机房间">本地对局</button><span id="round"></span><span id="weather"></span><button id="lobby">联机房间</button>
 </div>
 <div class="controls ui">
-<button id="audio" class="round" title="开关声音" aria-label="开关声音"></button>
+<button id="music" class="round sound-switch" type="button" aria-label="背景音乐">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17V6l11-3v12M9 10l11-3"/><ellipse cx="6" cy="17.5" rx="3" ry="2.5"/><ellipse cx="17" cy="15.5" rx="3" ry="2.5"/><path class="off" d="M3 3l18 18"/></svg><span>音乐</span>
+</button>
+<button id="audio" class="round sound-switch" type="button" aria-label="游戏音效">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="on" d="M16 8q4 4 0 8m3-11q6 7 0 14"/><path class="off" d="M16 9l6 6m0-6-6 6"/></svg><span>音效</span>
+</button>
 <button id="theme" class="round" title="入夜  ·  L" aria-label="切换灯光" aria-pressed="false"></button>
 <button id="motion" class="round" title="暂停环境动画" aria-label="暂停动画" aria-pressed="false"></button>
 <button id="clean" class="round" title="隐藏界面  ·  H" aria-label="隐藏界面"></button>

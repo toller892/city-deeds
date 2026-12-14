@@ -9,9 +9,7 @@ function toggleCameras() {
 }
 function audioButton() {
   const muted = CityAudio.muted;
-  icons.muted = '<path d="M3 9h4l5-4v14l-5-4H3ZM16 9l6 6m0-6-6 6"/>';
-  icons.sound = '<path d="M3 9h4l5-4v14l-5-4H3ZM16 8q4 4 0 8m3-11q6 7 0 14"/>';
-  icon('audio', muted ? 'muted' : 'sound');
+  $('audio').title = muted ? '开启游戏音效' : '关闭游戏音效';
   $('audio').setAttribute('aria-pressed', !muted);
 }
 for (const name of modes)
@@ -50,12 +48,14 @@ $('roster').onclick = (e) => {
 $('audio').onclick = () => {
   CityAudio.setMuted(!CityAudio.muted);
   audioButton();
+  tip(CityAudio.muted ? '游戏音效已关闭' : '游戏音效已开启');
   if (!CityAudio.muted) CityAudio.cue('coins');
 };
 window.addEventListener('pointerdown', () => CityAudio.unlock(), { once: true });
 window.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || $('sheet').open || $('arcade').open) return;
   const k = e.key.toLowerCase();
+  if (k === ' ' && e.target.closest?.('.sound-switch, #soundPrompt')) return;
   CityAudio.unlock();
   if (skipScene) {
     if (k === 'escape') skipScene();

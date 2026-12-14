@@ -85,6 +85,44 @@ h4 {
   width: 39px;
   height: 39px;
 }
+.sound-switch {
+  font: 600 13px var(--sans);
+  gap: 5px;
+}
+.sound-switch[aria-pressed=true] .off,
+.sound-switch[aria-pressed=false] .on {
+  display: none;
+}
+.sound-switch[aria-pressed=false] {
+  color: #ecdfd0;
+  background: #242522d9;
+  border-color: #ddcfbd80;
+}
+.sound-switch .off {
+  stroke-width: 2.4;
+}
+.sound-switch:disabled {
+  cursor: not-allowed;
+}
+@media (min-width: 1211px) {
+  .sound-switch {
+    width: 76px;
+    border-radius: 24px;
+  }
+}
+@media (min-width: 1211px) and (max-width: 1340px) {
+  .controls {
+    gap: 5px;
+  }
+  .sound-switch {
+    width: 70px;
+  }
+}
+@media (max-width: 1210px) {
+  .sound-switch span {
+    display: none;
+  }
+}
 #agents,
 #notice {
   position: absolute;
