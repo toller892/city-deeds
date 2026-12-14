@@ -30,3 +30,23 @@ test('online atlas loads before comic plates, preserving the complete offline il
   }
   assert.equal((await fetch(base + '/art/missing.jpg')).status, 404);
 });
+
+test('online lobby shares the public MCP room list and excludes private seat credentials', async t => {
+  const { createRooms } = require('../server/rooms.js');
+  const rooms = createRooms({ gameApi: require('./atlas-map.js').game });
+  const server = createServer({ rooms, indexPath: join(__dirname, 'atlas.html') });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const url = 'http://127.0.0.1:' + server.address().port + '/api/rooms';
+  const invite = rooms.createMatch({ seed: 842, players: 3, agentSeats: 1 });
+  rooms.joinMatch({ matchId: invite.matchId, agentName: '南风' }, invite.invites[0].inviteCode);
+  const result = await fetch(url);
+  assert.equal(result.headers.get('cache-control'), 'no-store');
+  const raw = await result.text();
+  assert(!raw.includes(invite.invites[0].inviteCode));
+  assert(!raw.includes(invite.hostToken));
+  assert.deepEqual(JSON.parse(raw), rooms.listMatches());
+  assert.equal(JSON.parse(raw).matches[0].entrants[0].agentName, '南风');
+  rooms.closeMatch(invite.matchId, invite.hostToken);
+  assert.equal((await (await fetch(url)).json()).totalRooms, 0);
+});

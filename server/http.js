@@ -141,6 +141,10 @@ function createServer({ rooms, publicOrigin, trustPublishProxy = false, indexPat
         });
         return res.end(req.method === "HEAD" ? undefined : body);
       }
+      if (pathname === "/api/rooms" && req.method === "GET") {
+        // Same public, credential-free summaries as the MCP list_matches tool.
+        return send(res, 200, rooms.listMatches());
+      }
       if (pathname === "/api/rooms" && req.method === "POST") {
         const input = validateInput(createInput, await readJson(req));
         return send(res, 201, rooms.createMatch(input));

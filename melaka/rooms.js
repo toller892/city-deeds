@@ -16,9 +16,23 @@ function hostKey() {
   }
   return key;
 }
-async function rpc(name, args = {}) {
+async function roomFetch(path, init = {}) {
   if (!roomService) throw Error('请打开联机版');
-  const res = await fetch('/mcp', {
+  try {
+    const response = await fetch(path, {
+      ...init, cache: 'no-store', priority: 'high',
+      signal: AbortSignal.timeout(localWeb ? 6000 : 45000),
+    });
+    if (response.status === 401 || response.redirected) throw Error('登录已过期，请刷新页面重新登录。');
+    if (!response.headers.get('content-type')?.includes('application/json')) throw Error('连接异常，请刷新页面重新登录。');
+    return { response, json: await response.json() };
+  } catch (e) {
+    if (e.name === 'TimeoutError' || e.name === 'AbortError') throw Error('网络响应较慢，请刷新房间列表确认最新状态。');
+    throw e;
+  }
+}
+async function rpc(name, args = {}) {
+  const { response: res, json } = await roomFetch('/mcp', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -26,11 +40,8 @@ async function rpc(name, args = {}) {
       'X-Monsoon-Client-Key': hostKey(),
     },
     body: JSON.stringify({ jsonrpc: '2.0', id: ++rpcId, method: 'tools/call', params: { name, arguments: args } }),
-    signal: AbortSignal.timeout(6000),
   });
-  if (res.status === 401 || res.redirected) throw Error('登录已过期，请刷新页面重新登录。');
-  const json = await res.json(),
-    data = json.result?.structuredContent;
+  const data = json.result?.structuredContent;
   if (!res.ok || json.error || json.result?.isError || !data)
     throw Error(data?.error || json.error?.message || '请检查联机服务是否可用');
   return data;
@@ -72,9 +83,12 @@ async function lobbyList() {
     return tip('这手结束后可以切换房间');
   }
   sheet('商路房间', '<p id="finding">正在读取房间…</p>', 'MCP   /   ' + lobbyLabel);
+  const finding = $('finding');
   try {
-    const { matches, totalRooms } = await rpc('list_matches');
-    if (!$('finding') || !$('sheet').open) return;
+    const { response, json } = await roomFetch('/api/rooms');
+    if (!response.ok || !Array.isArray(json.matches)) throw Error(json.error || '未能获取房间列表');
+    const { matches, totalRooms } = json;
+    if (!finding.isConnected || !$('sheet').open) return;
     sheet(
       '商路房间　·　' + totalRooms,
       '<p>MCP 地址　<code>' +
@@ -122,7 +136,9 @@ async function lobbyList() {
     for (const b of document.querySelectorAll('[data-match]'))
       b.onclick = handleRoom(() => showRoom(b.dataset.match));
   } catch (e) {
-    if ($('finding')) $('finding').textContent = '读取失败';
+    if (!finding.isConnected || !$('sheet').open) return;
+    finding.innerHTML = btn('reload', '刷新房间', true);
+    $('reload').onclick = lobbyList;
     roomError(e);
   }
 }
@@ -235,8 +251,7 @@ async function showRoom(id) {
 }
 async function getSnapshot(id) {
   if (!roomService || !/^[A-Za-z0-9_-]{12}$/.test(id)) throw Error('无效房间号');
-  const response = await fetch('/api/rooms/' + id, { cache: 'no-store', signal: AbortSignal.timeout(6000) }),
-    s = await response.json();
+  const { response, json: s } = await roomFetch('/api/rooms/' + id);
   if (!response.ok || s.game?.tiles?.length !== road.length) throw Error(s.error || '该房间使用另一张地图');
   return s;
 }
