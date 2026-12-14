@@ -1,15 +1,7 @@
 **
 !Dockerfile
-!package.json
-!package-lock.json
 !melaka/
 !melaka/atlas.html
-!melaka/atlas-map.js
-!melaka/trading.js
-!melaka/score.cjs
-!engine.js
-!world.js
 !server/
-!server/http.js
-!server/mcp.js
-!server/rooms.js
+!server/monsoon.cjs
+!server/NOTICE.txt

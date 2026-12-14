@@ -5,7 +5,7 @@
   "scripts": {
     "vendor": "esbuild vendor/three-entry.mjs --bundle --minify --format=iife --legal-comments=inline --outfile=vendor/three.iife.js && cp node_modules/three/LICENSE vendor/THREE-LICENSE",
     "build": "npm run vendor && python3 build.py && npm run build:atlas",
-    "build:atlas": "python3 melaka/build.py --atlas",
+    "build:atlas": "python3 melaka/build.py --atlas && node scripts/bundle-server.mjs",
     "start": "node server/http.js",
     "test": "node --test"
   },

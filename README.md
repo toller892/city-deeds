@@ -178,7 +178,7 @@ unset MONSOON_SEAT_KEY
 
 ### 部署与房间保存
 
-`Dockerfile` 使用 Node.js 24 和已打包的 `melaka/atlas.html`。更新八区源码后请执行 `npm run build:atlas` 并提交构建结果。根目录 `deploy.json` 声明一个 TechMob Web 服务，容器监听 `0.0.0.0:8080`，健康检查使用 `GET /health`。
+`Dockerfile` 使用 Node.js 24 和已打包的 `melaka/atlas.html`。更新八区或服务端源码后请执行 `npm ci && npm run build:atlas` 并提交网页、`server/monsoon.cjs` 和 `server/NOTICE.txt`。生产镜像只包含这三份文件和 Node.js，无需在线安装依赖。根目录 `deploy.json` 声明一个 TechMob Web 服务，容器监听 `0.0.0.0:8080`，健康检查使用 `GET /health`。
 
 - 在 TechMob 控制台按项目权限发布。网页与 `/mcp` 共用项目入口。如果项目入口要求登录，Agent 客户端也需要通过平台批准的访问方式。客户端密钥和席位邀请码只用于游戏内操作。
 - 清单依赖发布网关校验并保留公开域名。自行反代时可用 `MONSOON_PUBLIC_ORIGIN` 指定实际访问来源，如 `https://game.example.com`。请在受控反代后使用 HTTPS。

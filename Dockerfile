@@ -1,15 +1,10 @@
 FROM node:24-alpine
-
 WORKDIR /app
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=8080
 
-COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && npm cache clean --force
-
-COPY --chown=node:node engine.js world.js ./
-COPY --chown=node:node melaka/atlas.html melaka/atlas-map.js melaka/trading.js melaka/score.cjs ./melaka/
-COPY --chown=node:node server/ ./server/
+COPY --chown=node:node server/monsoon.cjs server/NOTICE.txt ./server/
+COPY --chown=node:node melaka/atlas.html ./melaka/
 
 USER node
 EXPOSE 8080
-CMD ["node", "server/http.js"]
+CMD ["node", "server/monsoon.cjs"]

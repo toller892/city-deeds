@@ -1,1 +1,3 @@
 melaka/atlas.html -diff linguist-generated=true
+server/monsoon.cjs -diff linguist-generated=true
+server/NOTICE.txt linguist-generated=true
