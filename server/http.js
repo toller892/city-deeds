@@ -1,6 +1,8 @@
 "use strict";
 
 const http = require("node:http");
+const { createHash } = require("node:crypto");
+const { gzipSync } = require("node:zlib");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -89,9 +91,23 @@ function checkOrigin(req, publicOrigin, trustPublishProxy) {
   }
 }
 
+// Keep offline exports self-contained. Online, send the board first and fetch
+// each illustration only when its CSS rule is used. Serve only embedded assets.
+function webAssets(file) {
+  const art = new Map();
+  const page = fs.readFileSync(file, "utf8").replace(/url\("data:image\/jpeg;base64,([a-zA-Z0-9+/=]+)"\)/g, (_, data) => {
+    const bytes = Buffer.from(data, "base64");
+    const name = "/art/" + createHash("sha256").update(bytes).digest("hex") + ".jpg";
+    art.set(name, bytes);
+    return 'url("' + name + '")';
+  });
+  const html = Buffer.from(page);
+  return { art, html, gzip: gzipSync(html, { level: 5 }) };
+}
+
 function createServer({ rooms, publicOrigin, trustPublishProxy = false, indexPath, tickMs = 350, soundtrack }) {
   const configuredOrigin = parseOrigin(publicOrigin);
-  const html = fs.readFileSync(indexPath || path.join(__dirname, "..", "index.html"));
+  const { art, html, gzip } = webAssets(indexPath || path.join(__dirname, "..", "index.html"));
   const server = http.createServer(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");
@@ -109,8 +125,21 @@ function createServer({ rooms, publicOrigin, trustPublishProxy = false, indexPat
         return await handleMcp(req, res, await readJson(req), rooms);
       }
       if ((pathname === "/" || pathname === "/index.html") && (req.method === "GET" || req.method === "HEAD")) {
-        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Content-Length": html.length });
-        return res.end(req.method === "HEAD" ? undefined : html);
+        const compressed = /(?:^|,)\s*gzip\s*(?:,|$)/i.test(req.headers["accept-encoding"] || "");
+        const body = compressed ? gzip : html;
+        res.writeHead(200, {
+          "Content-Type": "text/html; charset=utf-8", "Content-Length": body.length, "Vary": "Accept-Encoding",
+          ...(compressed ? { "Content-Encoding": "gzip" } : {}),
+        });
+        return res.end(req.method === "HEAD" ? undefined : body);
+      }
+      if (art.has(pathname) && (req.method === "GET" || req.method === "HEAD")) {
+        const body = art.get(pathname);
+        res.writeHead(200, {
+          "Content-Type": "image/jpeg", "Content-Length": body.length,
+          "Cache-Control": "private, max-age=31536000, immutable",
+        });
+        return res.end(req.method === "HEAD" ? undefined : body);
       }
       if (pathname === "/api/rooms" && req.method === "POST") {
         const input = validateInput(createInput, await readJson(req));
