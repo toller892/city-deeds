@@ -1,0 +1,215 @@
+#routeBar {
+  position: absolute;
+  left: 49%;
+  transform: translateX(-50%);
+  bottom: calc(4.2vh + 65px);
+  display: flex;
+  align-items: center;
+  border-radius: 20px;
+  background: linear-gradient(#2c2a20eb, #181910e6);
+  border: 1px solid #d4b4799c;
+  box-shadow: 0 2px 12px #190e0759;
+  padding: 3px;
+  gap: 1px;
+  white-space: nowrap;
+  z-index: 3;
+}
+#routeBar button {
+  position: relative;
+  padding: 0 0.88em;
+  height: 29px;
+  font-size: 14px;
+  color: #f2d9ad;
+  border-radius: 17px;
+  gap: 4px;
+}
+#routeBar button[aria-pressed='true'] {
+  color: #241d12;
+  background: linear-gradient(#ffe3ac, #e9ac59);
+}
+#routeBar small:not(:empty) {
+  font: 700 11px Georgia;
+  background: #b54626;
+  color: white;
+  border-radius: 10px;
+  min-width: 16px;
+  line-height: 16px;
+  padding: 0 3px;
+}
+#pageWipe {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 1;
+  background: linear-gradient(90deg, transparent 10%, #ffedbd90 39%, #fff1d8 50%, #ffdaa466 60%, transparent 87%);
+}
+.voyage #decision {
+  bottom: calc(4.2vh + 112px);
+}
+.voyage #cameraPanel {
+  bottom: calc(4.2vh + 110px);
+}
+.voyage #sheet:has(#districtGrid) {
+  width: min(1450px, 95vw);
+  max-height: 95vh;
+}
+.voyage #sheet:has(#districtGrid) #sheetMain {
+  max-height: calc(95vh - 106px);
+  padding-top: 10px;
+}
+#districtGrid {
+  display: grid;
+  gap: 5px;
+  margin-top: 10px;
+}
+.regionRow {
+  display: grid;
+  grid-template-columns: 1.06fr repeat(10, minmax(0, 1fr));
+  gap: 5px;
+}
+#sheetMain .regionRow button {
+  display: grid;
+  gap: 1px;
+  text-align: left;
+  justify-content: start;
+  border: 1px solid #ffffff1c;
+  min-width: 0;
+  border-left: 4px solid var(--tile);
+  padding: 6px;
+  overflow: hidden;
+  font: 600 clamp(11px, 0.92vw, 15px)/1.5 var(--sans);
+  white-space: nowrap;
+}
+#sheetMain .regionRow button:hover {
+  background: #62432b;
+}
+#sheetMain .regionRow .regionName {
+  background: var(--tile);
+  color: white;
+  font:
+    700 16px 'Songti SC',
+    serif;
+}
+#sheetMain .regionRow button small {
+  font-size: clamp(10px, 0.82vw, 13px);
+  color: #f1d4a3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#sheetMain .regionRow button b {
+  margin-right: 5px;
+  color: #d1b789;
+  font: 11px Georgia;
+}
+.mapTile div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
+  min-height: 8px;
+}
+.mapTile i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1px solid #ffe3b2;
+}
+.voyage #callout {
+  top: 12vh;
+  left: 2.2vw;
+  transform: none;
+  max-width: 24vw;
+  min-width: 0;
+  text-align: left;
+  background: linear-gradient(90deg, #21140ae6, #21140a9c, transparent);
+  padding: 9px 22px 9px 12px;
+  border-left: 2px solid #ffeab7;
+  margin-top: 20px;
+}
+@media (max-width: 1250px) {
+  #routeBar button {
+    font-size: 13px;
+    padding: 0 0.6em;
+  }
+  .regionRow {
+    gap: 2px;
+  }
+  #sheetMain .regionRow button {
+    padding: 5px 2px;
+  }
+}
+@media (max-height: 760px) {
+  #routeBar {
+    bottom: calc(2.4vh + 57px);
+  }
+  #sheetMain .regionRow button {
+    padding-block: 4px;
+  }
+}
+#shopTip {
+  position: fixed;
+  z-index: 5;
+  pointer-events: none;
+  background: linear-gradient(135deg, #203632fa, #152220f5);
+  border: 1px solid #e4bf73;
+  border-radius: 7px;
+  box-shadow: 0 5px 16px #160c0966;
+  padding: 10px 14px;
+  font: 13px/1.6 var(--sans);
+  color: #fff6d9;
+}
+#shopTip b {
+  display: block;
+  font:
+    bold 18px/1.5 'Songti SC',
+    serif;
+  color: #ffda93;
+}
+#decision:has(.quote) {
+  width: min(560px, 50vw);
+  max-height: calc(100vh - 218px);
+  overflow: auto;
+}
+.quote header,
+#salePreview label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  font: 600 13px var(--sans);
+  color: #e9cc94;
+}
+.quote header b {
+  font-size: 16px;
+  color: #ffe1a3;
+}
+.quote h2 {
+  margin-top: 12px;
+  font-size: 22px;
+}
+#salePreview {
+  margin-top: 15px;
+  border-top: 1px solid #e6c27d59;
+  padding-top: 14px;
+}
+#saleShop {
+  flex: 1;
+  min-width: 0;
+  background: #11231f;
+  padding: 7px 10px;
+}
+#salePreview p {
+  font-size: 13px;
+  color: #f3d6ab;
+  text-align: left;
+}
+#decision .quote #saleList[aria-expanded='true'] {
+  background: #654128;
+}
+#decision .quote [data-choice='sell'] {
+  color: #ffddb4;
+  background: #6b3424;
+}
+#decision .quote [data-choice='sell']:hover {
+  background: #8d462e;
+}

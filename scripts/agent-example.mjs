@@ -20,7 +20,9 @@ async function play() {
   }
 
   const headers = {};
-  if (authCookie) headers.Cookie = authCookie;
+  if (process.env.MONSOON_ACCESS_TOKEN) {
+    headers.Authorization = 'Bearer ' + process.env.MONSOON_ACCESS_TOKEN;
+  } else if (authCookie) headers.Cookie = authCookie;
   if (matchId && clientKey) headers["X-Monsoon-Client-Key"] = clientKey;
   if (matchId && seatKey) headers["X-Monsoon-Seat-Key"] = seatKey;
   const client = new Client({ name: "monsoon-agent-example", version: "1.0.0" });
@@ -78,8 +80,15 @@ async function play() {
       const { offer, player, weather } = turn.data;
       const preferred = player.cash < 80 ? "pass" :
         weather.kind === "lantern" || (weather.kind === "clear" && player.cash >= 400) ? "drum_rush" : "drum_steady";
-      let action = ["buy", "upgrade", "pass"].find(choice => allowedActions.includes(choice));
-      let reason = "可买铺就买，可升级就升级，其余放弃。";
+      let action = "pass", sellTile;
+      let reason = "保留周转金，继续持有现有商铺。";
+      if (offer.portfolio) {
+        const { default: trading } = await import("../melaka/trading.js");
+        ({ action, reason, sellTile } = trading.decide(offer, player, turn.data.rivals, "steady", turn.data.boardSize));
+      } else if (["buy", "upgrade"].includes(offer.kind) && allowedActions.includes(offer.kind) && player.cash - offer.cost >= 120) {
+        action = offer.kind;
+        reason = "投入后仍有至少 120 元现金。";
+      }
       if (offer.kind === "drum") {
         action = preferred;
         reason = ({ pass: "留钱周转。", drum_rush: "趁灯会或现金充足冲击大奖。", drum_steady: "稳打控制损失。" })[action];
@@ -100,11 +109,13 @@ async function play() {
         decisionId,
         requestId: randomUUID(),
         action,
+        ...(sellTile === undefined ? {} : { sellTile }),
         reason,
       });
       if (submitted.isError && submitted.data.code === "decision_unavailable") continue;
       if (submitted.isError) throw new Error("Unable to submit action");
       console.log(`第 ${turn.data.round} 轮已提交 ${action}。`);
+      if (submitted.data.soldName) console.log(`售出${submitted.data.soldName}，收回 ${submitted.data.proceeds} 元，余额 ${submitted.data.balance} 元。`);
       const score = submitted.data[offer.kind];
       if (score) console.log(`彩蛋净收益 ${score.delta} 元，余额 ${score.balance} 元。`);
     }

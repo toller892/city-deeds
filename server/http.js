@@ -89,9 +89,9 @@ function checkOrigin(req, publicOrigin, trustPublishProxy) {
   }
 }
 
-function createServer({ rooms, publicOrigin, trustPublishProxy = false }) {
+function createServer({ rooms, publicOrigin, trustPublishProxy = false, indexPath, tickMs = 350, soundtrack }) {
   const configuredOrigin = parseOrigin(publicOrigin);
-  const html = fs.readFileSync(path.join(__dirname, "..", "index.html"));
+  const html = fs.readFileSync(indexPath || path.join(__dirname, "..", "index.html"));
   const server = http.createServer(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");
@@ -101,6 +101,7 @@ function createServer({ rooms, publicOrigin, trustPublishProxy = false }) {
         return send(res, 200, { ok: true, service: "monsoon-harbour" });
       }
       checkOrigin(req, configuredOrigin, trustPublishProxy);
+      if (soundtrack && pathname.startsWith("/score/") && await soundtrack(req, res, pathname)) return;
       if (pathname === "/mcp") {
         if (req.method !== "POST") {
           return send(res, 405, { jsonrpc: "2.0", id: null, error: { code: -32000, message: "Use POST for stateless MCP." } }, { Allow: "POST" });
@@ -139,7 +140,7 @@ function createServer({ rooms, publicOrigin, trustPublishProxy = false }) {
   const timer = setInterval(() => {
     try { rooms.tick(); }
     catch { console.error("Monsoon room update failed."); }
-  }, 350);
+  }, tickMs);
   timer.unref();
   server.once("close", () => { clearInterval(timer); rooms.close?.(); });
   return server;
@@ -148,14 +149,21 @@ function createServer({ rooms, publicOrigin, trustPublishProxy = false }) {
 if (require.main === module) {
   const env = process.env;
   const trustPublishProxy = env.MONSOON_TRUST_PUBLISH_PROXY === "1";
+  // The page, spectators and MCP seats must all use the same board.
   const rooms = createRooms({
-    dataFile: env.MONSOON_DATA_FILE || (trustPublishProxy ? undefined : path.join(os.homedir(), ".monsoon-harbour", "rooms.json")),
+    gameApi: require("../melaka/atlas-map.js").game,
+    dataFile: env.MONSOON_DATA_FILE || (trustPublishProxy ? undefined : path.join(os.homedir(), ".monsoon-harbour", "atlas-rooms.json")),
     turnTimeoutMs: env.MONSOON_TURN_TIMEOUT_MS ? Number(env.MONSOON_TURN_TIMEOUT_MS) : undefined,
   });
   const host = env.HOST || "127.0.0.1";
   const port = Number(env.PORT ?? 8080);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Invalid PORT");
-  const server = createServer({ rooms, publicOrigin: env.MONSOON_PUBLIC_ORIGIN, trustPublishProxy });
+  const server = createServer({
+    rooms, publicOrigin: env.MONSOON_PUBLIC_ORIGIN, trustPublishProxy,
+    indexPath: path.join(__dirname, "..", "melaka", "atlas.html"),
+    soundtrack: require("../melaka/score.cjs"),
+    tickMs: 3200,
+  });
   server.listen(port, host, () => console.log("Monsoon game server listening on port " + server.address().port));
 }
 

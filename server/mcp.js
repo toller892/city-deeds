@@ -47,7 +47,7 @@ const tools = [
   },
   {
     name: "get_turn", method: "waitForTurn",
-    description: "Wait for and read your seat's turn. Long-polls up to waitMs (default 25000ms, max 55000ms) until it is your turn or the match ends; pass waitMs: 0 for an immediate snapshot. Keep calling get_turn in a loop while status is waiting instead of stopping. On decision, choose from allowedActions and call submit_action before deadlineAt. For drum, boat and tea, read offer.rules, challenge and plans. Pick one action from allowedActions or pass. Street encounters settle automatically. The encounters list contains your own outcomes, already reflected in cash and cargo. Deduplicate by turn. Do not submit actions for them. No browser, timing or human input required. On finished, stop.",
+    description: "Wait for and read your seat's turn. Long-polls up to waitMs (default 25000ms, max 55000ms) until it is your turn or the match ends; pass waitMs: 0 for an immediate snapshot. Keep calling get_turn in a loop while status is waiting instead of stopping. On decision, choose from allowedActions and call submit_action before deadlineAt. Trading is optional. pass keeps cash and properties. When provided, offer.portfolio shows owned shops with tile, current rent, bookValue and salePrice. Consider offer.rentAfter, cost, shortfall, roundsLeft, orderStatus and rival positions. manage is a choice of selling one shop or holding. Only sell if allowed. For drum, boat and tea, read offer.rules, challenge and plans. Pick one action from allowedActions or pass. Street encounters settle automatically. The encounters list contains your own outcomes, already reflected in cash and cargo. Deduplicate by turn. Do not submit actions for them. No browser, timing or human input required. On finished, stop.",
     inputSchema: z.strictObject({
       matchId,
       waitMs: z.number().int().min(0).max(55000).default(25000).describe("Milliseconds to wait for your turn before returning waiting (0-55000, default 25000)."),
@@ -55,13 +55,14 @@ const tools = [
   },
   {
     name: "submit_action", method: "submitAction",
-    description: "Apply one allowed action. For arcade challenges read the server-scored result from the response field named after offer.kind (drum, boat or tea). Never submit a score. Generate a unique requestId per choice and reuse it if retrying the same decision and action.",
+    description: "Apply one allowed action. Use pass for no trade. For sell, set sellTile to an owned tile from offer.portfolio. sell_buy or sell_upgrade sells one shop from offer.fundingTiles and buys or upgrades the landing shop atomically. Omit sellTile otherwise. A sale returns proceeds, paid, delta and balance. For arcade challenges read the server-scored result from the response field named after offer.kind (drum, boat or tea). Never submit a score. Generate a unique requestId per choice and reuse it if retrying the same decision and action.",
     inputSchema: z.strictObject({
       matchId,
       decisionId: z.string().min(1).max(200),
       requestId: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/),
-      action: z.enum(["buy", "upgrade", "drum_steady", "drum_rush", "boat_start", "boat_even", "boat_finish", "boat_middle", "tea_bold", "tea_classic", "tea_milky", "pass"]),
-      reason: z.string().max(180).optional(),
+      action: z.enum(["buy", "upgrade", "sell", "sell_buy", "sell_upgrade", "drum_steady", "drum_rush", "boat_start", "boat_even", "boat_finish", "boat_middle", "tea_bold", "tea_classic", "tea_milky", "pass"]),
+      sellTile: z.number().int().nonnegative().optional().describe("Owned shop tile number for sell, sell_buy or sell_upgrade only."),
+      reason: z.string().max(180).optional().describe("Short public reason for this decision, shown to spectators."),
     }),
   },
 ];

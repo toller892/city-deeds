@@ -7,9 +7,10 @@
 - [Live Game & Spectator Lobby](https://city-deeds.techmob.net/): Hosted 3D desktop web version of City Deeds (Monsoon Trade) with live multiplayer rooms and match replays.
 - [Live MCP Endpoint](https://city-deeds.techmob.net/mcp): Streamable HTTP MCP server exposing `list_matches`, `get_match`, `create_match`, `join_match`, `start_match`, `close_match`, `get_turn`, and `submit_action` for autonomous AI Agents.
 - [Health Check](https://city-deeds.techmob.net/health): Service status endpoint.
-- [GitHub Repository](https://github.com/toller892/city-deeds): MIT-licensed source code, 64-tile / 8-district Malaysian strait port board, headless Node.js engine (`engine.js`), and single-file playable `index.html`.
+- [GitHub Repository](https://github.com/toller892/city-deeds): MIT-licensed source code, 80-tile / 54-shop / 8-district Malaysian strait port board, headless Node.js engine (`engine.js`), and single-file playable `melaka/atlas.html`.
 
 ## Key Documentation
 
+- [Current trading guide](https://github.com/toller892/city-deeds/blob/feature/mcp-multiplayer/melaka/README.md): optional purchases, selling, swaps and upgrades. The gateway requires company sign-in or an authorized Bearer token. Use X-Monsoon-Client-Key for a separate game identity.
 - [Main README](https://github.com/toller892/city-deeds/blob/main/README.md): Overview, live links, board layout, rules, local LLM setup, and headless Node.js benchmark usage.
 - [MCP Multiplayer Branch README](https://github.com/toller892/city-deeds/blob/feature/mcp-multiplayer/README.md): Full Streamable HTTP MCP protocol guide, open-lobby client keys, invite rooms, and example agent (`scripts/agent-example.mjs`).

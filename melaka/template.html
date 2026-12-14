@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,"><title>马六甲河畔实战 · 季风商路</title>
+<style>
+:root{color-scheme:dark;--gold:#ffe1a0;--line:#edc67880;--glass:linear-gradient(180deg,#293129ed,#102322f2);font:15px/1.4 "Songti SC","STSong","SimSun",serif}
+*{box-sizing:border-box}body{margin:0;background:#241712;color:var(--gold);min-width:980px;overflow:hidden;user-select:none}
+canvas{width:100vw;height:100vh;display:block;cursor:grab;touch-action:none}canvas:active{cursor:grabbing}
+h1,p{margin:0}.title{position:absolute;left:2.65vw;top:3.66vh;text-shadow:0 2px 1px #471d0f,0 3px 12px #180706bc;text-align:center;pointer-events:none}
+.title:before{content:"";position:absolute;inset:-26vh -8vw -16vh -25vw;background:radial-gradient(ellipse,#200f03ce,transparent 69%);z-index:-1}
+h1{font-size:clamp(32px,3.4vw,76px);font-weight:800;line-height:1.14;letter-spacing:.086em;color:#ffe0a6;text-shadow:0 1px #955727,0 2px 1px #71350d,0 3px 16px #2c1009}
+.title p{display:flex;justify-content:center;align-items:center;gap:10px;letter-spacing:.32em;font-size:clamp(13px,1.09vw,24px);margin-top:.6em;color:#ffefc4;font-weight:600}
+.title p:before,.title p:after{content:'';height:1px;width:18%;background:linear-gradient(90deg,transparent,#f6d198)}.title p:after{transform:scaleX(-1)}
+nav,.controls,button,.cluster,.dock,.popup{display:flex;align-items:center;justify-content:center}
+.controls{position:absolute;top:3.55vh;right:2.34vw;gap:8px}
+button{appearance:none;cursor:pointer;font:600 15px "Songti SC","STSong","SimSun",serif;color:#fff0d1;gap:8px;background:none;border:none;padding:0;transition:color .2s,background-color .2s,box-shadow .2s,transform .2s}
+button svg{width:21px;height:21px;stroke:currentColor;fill:none;stroke-width:1.58;stroke-linejoin:round;stroke-linecap:round}
+button:focus-visible{outline:2px solid ivory;outline-offset:3px}button:hover{color:#fff4cb;background-color:#dca45130}button:active{transform:translateY(1px)}
+button:disabled{cursor:wait;opacity:.72}.round{border-radius:50%;width:42px;height:42px;border:1px solid #ffe1a686;background:#241a13ad;backdrop-filter:blur(10px);box-shadow:0 2px 12px #44120933,inset 0 0 0 3px #502e1333;color:#ffe5b4}
+.round:hover,.round[aria-pressed=true]{background:#513118e8;color:#ffecbd}
+.dock{position:absolute;bottom:3.08vh;left:50%;transform:translateX(-50%);gap:11px;white-space:nowrap}
+.cluster,.popup{background:var(--glass);border:1px solid #e2be7ac9;box-shadow:0 8px 24px #2a100960,inset 0 0 0 3px #0003,inset 0 0 0 4px #d1ab6424;backdrop-filter:blur(13px);border-radius:16px;min-height:58px;padding:6px}
+.cluster button{height:44px;padding:0 clamp(12px,1.26vw,25px);border-radius:10px;letter-spacing:.05em}.cluster button svg{color:#eed092;width:19px;height:19px}
+.cluster button[aria-pressed=true]{background:linear-gradient(#ffdfa2,#ca873d);box-shadow:inset 0 1px #fff5c6,0 3px 8px #05090459;color:#301c0a}.cluster button[aria-pressed=true] svg{color:inherit}
+#play{border:1px solid #ffdaa1;border-radius:16px;background:linear-gradient(#aa4629,#6d2215);box-shadow:inset 0 0 0 3px #682313, inset 0 0 0 4px #e4a45d8c,0 5px 13px #20100d57;color:#ffdf9e;letter-spacing:.1em;min-height:58px;padding:0 24px;font-size:17px}#play svg{width:23px;height:23px}#play:hover{filter:brightness(1.14)}
+#toast{position:absolute;top:5vh;left:50%;transform:translate(-50%,-10px);transition:.35s;opacity:0;pointer-events:none;padding:10px 22px;border-radius:28px;font-weight:600;min-height:unset;letter-spacing:.06em}#toast.on{opacity:1;transform:translate(-50%,0)}
+#hint{font:500 12px/1.72 system-ui;letter-spacing:.08em;position:absolute;right:2vw;bottom:3.33vh;text-shadow:0 1px 5px #240d00,0 1px 14px #000;color:#fff4d6;text-align:right;pointer-events:none}
+.ui{transition:opacity .35s;z-index:2}.hidden .ui{opacity:0;pointer-events:none}
+#show{position:absolute;right:2vw;top:3.55vh;opacity:0;pointer-events:none;transition:opacity .23s}
+.hidden.awake #show,.hidden #show:hover,.hidden #show:focus-visible{opacity:.75;pointer-events:auto}
+#loading{position:fixed;inset:0;background:radial-gradient(ellipse at 50% 35%,#66432b,#21140d);display:grid;place-content:center;text-align:center;letter-spacing:.24em;z-index:20;transition:opacity .45s;pointer-events:none}#loading b{font-size:32px}#loading span{font-size:14px;margin:16px 0}.loaded #loading{opacity:0}
+@media(max-width:1210px){#hint{display:none}.cluster button{font-size:14px;padding:0 12px}.dock{bottom:2.6vh}}
+@media(max-height:760px){.dock{bottom:2.2vh}.cluster,#play{min-height:50px}.cluster button{height:38px}}
+</style><!-- STYLE --><!-- DESIGN --></head>
+<body>
+<div id="loading"><b>季风商路</b><span id="message">正在翻开马六甲河畔</span></div>
+<canvas id="stage" aria-label="马六甲河畔立体书，拖动转动视角，滚轮缩放，数字键切换镜头"></canvas>
+<header class="title ui"><h1>季风商路</h1><p>马六甲河畔</p></header>
+<div class="scorebar ui etched">
+<button id="atlas" title="对照 8 个街区的原版棋盘">原版全图 ↗</button><button id="setup" title="新局、实战回放与联机房间">本地对局</button><span id="round"></span><span id="weather"></span><button id="lobby">联机房间</button>
+</div>
+<div class="controls ui">
+<button id="audio" class="round" title="开关声音" aria-label="开关声音"></button>
+<button id="theme" class="round" title="入夜  ·  L" aria-label="切换灯光" aria-pressed="false"></button>
+<button id="motion" class="round" title="暂停环境动画" aria-label="暂停动画" aria-pressed="false"></button>
+<button id="clean" class="round" title="隐藏界面  ·  H" aria-label="隐藏界面"></button>
+<button id="full" class="round" title="全屏  ·  F" aria-label="全屏"></button>
+</div>
+<button id="show" class="round" title="显示界面  ·  H" aria-label="显示界面"></button>
+<div id="toast" class="popup ui" role="status"></div>
+<div id="agents" class="etched ui"><button id="ledger" title="打开账本、查看排名和交易记录">商号账本 <span>›</span></button><div id="roster"></div></div>
+<div id="callout" class="ui" hidden></div>
+<div id="notice" class="etched ui" aria-live="polite">
+  <div id="context"></div><div id="newsline"></div><div id="subtitle"></div>
+</div>
+<div id="cameraPanel" class="cluster ui" hidden>
+ <button id="wide" title="全景复位 · 1" aria-pressed="true">全景</button><button id="clock" title="钟楼 · 2">钟楼</button>
+ <button id="street" title="骑楼 · 3">骑楼</button><button id="cruise" title="河面 · 4">游船</button>
+ <button id="director" title="巡游 · 5">巡游</button><button id="follow" title="跟随当前商号">跟拍</button>
+</div>
+<div class="dock ui">
+ <nav class="cluster">
+  <button id="new" title="商号数、控制方式和场景">开新局</button>
+  <button id="views" aria-expanded="false" title="调整镜头">视角</button>
+  <button id="replay" title="回放 Codex 通过 MCP 下过的一局">实战回放</button>
+  <button id="journal" title="查看事件、决策理由与导出">战报</button>
+ </nav>
+ <div class="cluster">
+  <button id="speed" title="切换演出速度">1×</button>
+  <button id="step" title="走完一手 · N">单步</button>
+ </div>
+ <button id="play" title="开始或暂停连续对局 · 空格">开始对局</button>
+</div>
+<div id="decision" hidden></div>
+<div id="comicHost"></div><dialog id="arcade" aria-label="彩蛋图鉴"></dialog>
+<dialog id="sheet"><div id="sheetHead"><div><small id="label">MELAKA</small><h2 id="sheetTitle"></h2></div>
+<button id="dismiss" aria-label="关闭">×</button></div><div id="sheetMain"></div></dialog>
+<script>
+window.addEventListener('error',e=>{if(!document.body.dataset.ready)document.getElementById('message').textContent='场景未启动，请在支持 WebGL 2 的桌面版 Chrome 中打开。'});
+</script>
+<script src="../vendor/three.iife.js"></script>
+<script src="../harbour-merchants.js"></script>
+<script src="../world.js"></script>
+<script src="../engine.js"></script>
+<!-- EDITION -->
+<script src="map.js"></script>
+<script src="../audio.js"></script>
+<script src="../node_modules/hls.js/dist/hls.light.min.js"></script>
+<script src="soundtrack.js"></script>
+<script src="../comic.js"></script>
+<!-- REPLAY -->
+<script src="core.js"></script>
+<script src="ornaments.js"></script>
+<script src="town.js"></script>
+<script src="book.js"></script>
+<script src="life.js"></script>
+<script src="river.js"></script>
+<script src="lens.js"></script>
+<!-- ART -->
+<script src="district.js"></script>
+<script src="app.js"></script>
+<script src="match.js"></script>
+<script src="rooms.js"></script>
+<!-- WORLD -->
+<script src="boot.js"></script>
+</body></html>

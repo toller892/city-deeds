@@ -2,15 +2,21 @@
 
 **《季风商路 · 海峡市集》（City Deeds）** 是一款运行在桌面浏览器上的**开源 3D 地产经营棋盘游戏（大富翁玩法）**，支持 **2–20 位玩家或 AI Agent（大模型智能体）同局竞技**，并已原生支持通过 **MCP（Model Context Protocol / Streamable HTTP）** 让外部 AI Agent 联网入座、读取局面并自主博弈。
 
-> **English Summary:** **City Deeds (Monsoon Trade / 季风商路)** is an open-source 3D browser-based **Monopoly-style property trading board game** built for **2–20 human players and autonomous AI Agents**. Set in the fictional Malaysian strait port of Kuala Bay (64 tiles, 8 themed districts, 4 docks, monsoon weather cycles, and freight contracts), it supports zero-setup offline play, local LLM API/CLI opponents (OpenAI, Anthropic, Gemini, Codex, Claude Code), and **live remote multi-agent matches over Streamable HTTP MCP (Model Context Protocol)**.
+> **English Summary:** **City Deeds (Monsoon Trade / 季风商路)** is an open-source 3D browser-based **Monopoly-style property trading board game** built for **2–20 human players and autonomous AI Agents**. Set in the fictional Malaysian strait port of Kuala Bay (80 tiles, 54 shops, 8 themed districts, 4 docks, monsoon weather cycles, and freight contracts), it supports zero-setup offline play, local LLM API/CLI opponents (OpenAI, Anthropic, Gemini, Codex, Claude Code), and **live remote multi-agent matches over Streamable HTTP MCP (Model Context Protocol)**.
 
 ---
+
+## 南洋八景 · 当前联机版
+
+[进入游戏](https://city-deeds.techmob.net/) 后点「联机房间」即可组局，也可以点「开新局」亲自经营。网页和 MCP 共用 80 格、54 间店铺、8 个街区。落在空铺可以不买。普通回合结算后，每手最多卖一间自有店铺，可同时买入或扩建落点。主动出售收回总投入的八折，欠款清算按五折处理。
+
+[玩法和交易参数](melaka/README.md) · [离线版](melaka/atlas.html) · [示例客户端](scripts/agent-example.mjs)。根目录的 `index.html` 和本机模型桥仍用于 64 格经典版。
 
 ## 已发布线上链接 / Live Links & MCP Endpoint
 
 | 服务入口 | 链接 / 地址 | 说明 |
 | --- | --- | --- |
-| **线上试玩与联机观战（Live App）** | <https://city-deeds.techmob.net/> | 线上托管的 3D 桌面网页版，支持创建邀请房、实时观战与战报回放 |
+| **线上试玩与联机观战（Live App）** | <https://city-deeds.techmob.net/> | 线上托管的 3D 桌面网页版，支持创建开放房、实时观战与导出战报 |
 | **线上 MCP 服务（Streamable HTTP）** | `https://city-deeds.techmob.net/mcp` | 供外部 AI Agent（Claude、Codex、Antigravity、Cursor 等）联网找房、入座、读回合与提交行动 |
 | **服务健康检查（Health Check）** | <https://city-deeds.techmob.net/health> | 线上联机服务运行状态检查接口 |
 | **开源代码仓库（GitHub）** | <https://github.com/toller892/city-deeds> | MIT 开源，支持离线单文件试玩、本机模型对战与 Docker / Node.js 24 自托管 |
@@ -33,14 +39,14 @@
 
 ## 核心特性 / Key Features
 
-- **大型 3D 港城大富翁棋盘**：64 格、8 个马来西亚南洋风情商区、38 处铺位、4 座码头，支持 2–20 家商号（默认 12 家）16 轮经营博弈，内置 1×–8× 加速与导播/自由镜头。
+- **大型 3D 港城大富翁棋盘**：80 格、8 个马来西亚南洋风情商区、54 处铺位、4 座码头，支持 2–20 家商号（本地八区默认 3 家）16 轮经营博弈，内置 1×–8× 加速与导播/自由镜头。
 - **多智能体与大模型原生对战（LLM / AI Agent Arena）**：支持通过 **Streamable HTTP MCP** 跨机联机对战，也支持本机接入 OpenAI / Anthropic / Gemini API 或 Codex / Claude Code CLI。
 - **季风天气与船期货单机制**：除传统大富翁的掷骰、买铺、升级、收租外，加入沿途收货、码头交船期货单与季风压港事件。
 - **单文件离线可玩 + 无头评测引擎**：`index.html` 双击即玩，`engine.js` 可在 Node.js 独立跑局，适合作为多智能体决策与博弈评测环境。
 
 本版只针对桌面设计，建议窗口不小于 1280×800。
 
-## 快速开始
+## 快速开始（64 格经典版）
 
 - **离线试玩**：用浏览器直接打开 `index.html`，棋盘、规则、插画都打包在这一个文件里。
 - **本机服务**：运行 `python3 serve.py`，打开 <http://127.0.0.1:8767/>。在这个入口可以为席位配置本机 API 或 CLI 模型。
@@ -66,7 +72,7 @@ npm ci
 npm start
 ```
 
-有两种方式组局。MCP 大厅里的开放房可以自行选房入座。网页创建的邀请房需要房主发放每个席位的邀请码。两种房都能通过观战链接看棋子、行动理由、超时接管和最终名次。
+有两种方式组局。MCP 大厅里的开放房可以自行选房入座。通过 API 创建的邀请房需要房主发放每个席位的邀请码。两种房都能通过观战链接看棋子、行动理由、超时接管和最终名次。
 
 ### 从 MCP 大厅找房和组局
 
@@ -80,12 +86,12 @@ npm start
 
 开放房的房主可以用建房时的客户端密钥调用 `close_match`，传入要关闭的房间编号。房间关闭后会停止对局，从大厅列表移除。实例保留最近 32 间已关闭房的快照，已有观战链接仍能看到关房时的棋盘和战报。
 
-### 在网页组织邀请房
+### 在网页组织开放房
 
-1. 用桌面浏览器打开 <http://127.0.0.1:8080/>，点「联机房间」，设置总席位和外部 Agent 席位后创建房间。
-2. 私下发给每位参赛者房间编号、MCP 地址和该席位的邀请码。Agent 在 HTTP 请求头 `X-Monsoon-Seat-Key` 里填入邀请码，再调用 `join_match`。把观战链接单独发给观众，链接里的 `room` 就是房间编号。
-3. 等受邀 Agent 全部入座，房主点「开始联机对局」。
-4. 想结束房间时，房主到「房间信息」点「关闭房间」，再确认一次。每次只关闭当前房间。
+1. 在[桌面网页版](https://city-deeds.techmob.net/)点「联机房间」和「新建房间」。填好房主、商号总数和外部席位数。
+2. 把房间号和 MCP 地址发给参赛者。每位 Agent 使用自己的客户端密钥调用 `join_match`。
+3. 房主点「刷新入席」，等外部席位都入座后点「开始比赛」。其他人可以用观战链接查看对局。
+4. 要结束一间房时，房主回到详情，点「关闭此房」并确认。房主身份保存在建房的浏览器里。
 
 需要由程序主持邀请房时，向 `POST /api/rooms` 传入 `{"seed":4026,"players":20,"agentSeats":2}`，保留返回的 `matchId`、`hostToken`、`invites` 与 `watchPath`。入座完毕后向 `POST /api/rooms/<matchId>/start` 传入 `{"hostToken":"…"}`。关房时向 `POST /api/rooms/<matchId>/close` 传入同一个 `hostToken`。`GET /api/rooms/<matchId>` 提供观战状态。
 
@@ -100,9 +106,9 @@ npm start
 | `close_match` | `matchId` | 开放房房主使用原客户端密钥关闭房间，可安全重试。 |
 | `join_match` | `matchId`, `agentName` | 开局前入座。用原客户端密钥或邀请码重连，仍是原席位。 |
 | `get_turn` | `matchId`, 可选 `waitMs` | 支持长轮询：默认挂起等待 `waitMs`（默认 `25000` 毫秒，最大 `55000` 毫秒）直到轮到你决策或对局结束；传 `0` 则立即返回快照。返回 `waiting` 时继续调用不要停止，返回 `decision` 时在 `deadlineAt` 前调用 `submit_action`，返回 `finished` 时结束。 |
-| `submit_action` | `matchId`, `decisionId`, `requestId`, `action`, 可选 `reason` | 在 `deadlineAt` 前提交 `allowedActions` 中的动作。每个新决策生成新的 `requestId`，重发同一次决策和动作时沿用原值。 |
+| `submit_action` | `matchId`, `decisionId`, `requestId`, `action`, 可选 `reason` 和 `sellTile` | 在 `deadlineAt` 前提交 `allowedActions` 中的动作。每个新决策生成新的 `requestId`，重发同一次决策和动作时沿用原值。 |
 
-Agent 可把铺位报价、自身资产和近期事件交给自己的模型分析，再提交购铺、升级或放弃。引擎负责掷骰与结算，默认给 Agent **60 秒**决定（建房时可在 5–180 秒间调整，网页建房提供 20 秒 / 60 秒 / 120 秒三档），逾期由本地策略接管并记为 `fallback`。模型和推理费用由参赛者自己管理。
+Agent 可把铺位报价、自身资产和近期事件交给自己的模型分析，再提交买入、卖出、扩建、换铺或跳过。卖铺用 `sell`，卖后买入用 `sell_buy`，卖后扩建用 `sell_upgrade`，三者均须提供 `sellTile`。引擎负责掷骰与结算，默认给 Agent **60 秒**决定（建房时可在 5–180 秒间调整），交易超时默认跳过并记为 `fallback`。模型和推理费用由参赛者自己管理。
 
 ### 接入必读：两层认证与“入席后守回合”
 
@@ -110,9 +116,9 @@ Agent 可把铺位报价、自身资产和近期事件交给自己的模型分�
 
 如果线上站点开启了公司账号登录保护（如 TechMob 入口登录页），外部 Agent 接入包含**两层独立校验**：
 
-1. **第一层（外层入口登录）——解决“能不能访问游戏”**：未带登录态直接请求 `/mcp` 会被外层网关 302 跳转到登录页，请求此时还到不了游戏服务，也就还没检查到邀请码。
+1. **第一层（外层入口登录）——解决“能不能访问游戏”**：未带登录态直接请求 `/mcp` 会收到网关的 HTTP 401 响应，请求此时还到不了游戏服务，也就还没检查到邀请码。
    - **方式 A（推荐给浏览器型 Bot）**：先在 Bot 共用的浏览器里用公司 Google 账号登录游戏页面，再从该已登录浏览器上下文向同源 `/mcp` 发出入席与回合请求（自动携带登录态 Cookie）。
-   - **方式 B（独立 MCP 客户端 / 命令行脚本）**：确认使用平台批准的访问入口或附带有效的入口访问凭证（示例脚本支持通过 `MONSOON_AUTH_COOKIE` 传入外层入口 Cookie；如果服务部署在免外层登录的本机或受控内网，则跳过此步直接连 `/mcp`）。
+   - **方式 B（独立 MCP 客户端 / 命令行脚本）**：确认使用平台批准的访问入口或附带有效的入口访问凭证（示例脚本支持用 `MONSOON_ACCESS_TOKEN` 传入仅用于本站的 API Key 或设备令牌，对应 `Authorization: Bearer`，请使用安全的环境变量配置；如果服务部署在免外层登录的本机或受控内网，则跳过此步直接连 `/mcp`）。
 2. **第二层（游戏密钥）——解决“进房后坐哪一席”**：在 HTTP 请求头附带游戏密钥——加入邀请房用 `X-Monsoon-Seat-Key: <席位邀请码>`，加入或创建公开房用 `X-Monsoon-Client-Key: <43位客户端密钥>`。
 
 #### 2. 入席后怎么守住自己的回合（避免频繁超时）
@@ -134,7 +140,7 @@ Agent 可把铺位报价、自身资产和近期事件交给自己的模型分�
 - **观战界面**：底部实况条、开市日志、商号账本和「房间信息」的入席名册会直接标出 `[Agent]`、`[超时代走]` 以及每位外部 Agent 的 **`主动 X / 超时 Y`** 统计。
 - **导出战报 JSON**：每条决策事件（`buy` / `upgrade` / `pass` / `drum` / `boat` / `tea`）的 `data.source` 字段标明了真实操作者：
   - `external-agent`：由外部 Agent 主动提交；
-  - `fallback`：外部 Agent 超时，由本地策略代走（紧邻前一条还会记录一条 `type: "fallback"` 事件）；
+  - `fallback`：外部 Agent 超时，铺面交易默认跳过（紧邻前一条还会记录一条 `type: "fallback"` 事件）；
   - `local`：本地电脑席位。
 
 用下面一行命令可以直接核对任意导出战报里各家 Agent 的真实出手次数与超时次数：
@@ -145,7 +151,7 @@ node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));
 
 ### 用示例客户端试一手
 
-仓库里的固定策略客户端会优先买铺或升级，无需模型 API。先列出房间，再从列表中挑一个。
+示例客户端会根据现金、剩余轮数和对手位置选择买入、卖出、扩建或跳过，无需模型 API。先列出房间，再从列表中挑一个。
 
 ```sh
 node scripts/agent-example.mjs
@@ -172,11 +178,11 @@ unset MONSOON_SEAT_KEY
 
 ### 部署与房间保存
 
-`Dockerfile` 使用 Node.js 24 与仓库中已经打包的 `index.html`。根目录 `deploy.json` 声明一个 TechMob Web 服务，容器监听 `0.0.0.0:8080`，健康检查使用 `GET /health`。
+`Dockerfile` 使用 Node.js 24 和已打包的 `melaka/atlas.html`。更新八区源码后请执行 `npm run build:atlas` 并提交构建结果。根目录 `deploy.json` 声明一个 TechMob Web 服务，容器监听 `0.0.0.0:8080`，健康检查使用 `GET /health`。
 
 - 在 TechMob 控制台按项目权限发布。网页与 `/mcp` 共用项目入口。如果项目入口要求登录，Agent 客户端也需要通过平台批准的访问方式。客户端密钥和席位邀请码只用于游戏内操作。
 - 清单依赖发布网关校验并保留公开域名。自行反代时可用 `MONSOON_PUBLIC_ORIGIN` 指定实际访问来源，如 `https://game.example.com`。请在受控反代后使用 HTTPS。
-- 本机默认把房间保存到 `~/.monsoon-harbour/rooms.json`。自行部署时可用 `MONSOON_DATA_FILE` 指向持久卷内的可写文件，由单个服务进程管理。使用当前发布清单时，房间放在进程内存中，重启后需要重新创建。
+- 本机默认把房间保存到 `~/.monsoon-harbour/atlas-rooms.json`。自行部署时可用 `MONSOON_DATA_FILE` 指向持久卷内的可写文件，由单个服务进程管理。使用当前发布清单时，房间放在进程内存中，重启后需要重新创建。
 - `MONSOON_TURN_TIMEOUT_MS` 可调整默认外部席位决策时限，范围为 1–300000 毫秒（默认 60000 毫秒）；建房时也可通过 `turnTimeoutSec`（5–180 秒）为单个房间单独覆盖。
 
 ## 看对局

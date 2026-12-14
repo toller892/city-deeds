@@ -1,0 +1,84 @@
+{
+  "seed": 124,
+  "players": 3,
+  "actions": [
+    {
+      "id": "shop-0-human",
+      "action": "buy",
+      "reason": "首轮买下海峡行，留下355元周转，先建立租金收入。"
+    },
+    {
+      "id": "drum-3-human",
+      "action": "drum_steady",
+      "reason": "晴天稳打的命中机会更大，保留现金等下一间铺。"
+    },
+    {
+      "id": "shop-6-human",
+      "action": "buy",
+      "reason": "还能经营十三轮，175元买下蓝花坊可以多收一份峇迪布和过路租金。"
+    },
+    {
+      "id": "drum-12-human",
+      "action": "drum_steady",
+      "reason": "继续稳打，即使失手损失也只限15元。"
+    },
+    {
+      "id": "shop-15-human",
+      "action": "buy",
+      "reason": "现金足够负担南洋栈，补上咖啡豆货源和东岸的收租点。"
+    },
+    {
+      "id": "boat-18-human",
+      "action": "boat_start",
+      "reason": "三段分别要3、2、1桨，用抢先方案刚好够，争取满额65元。"
+    },
+    {
+      "id": "shop-24-human",
+      "action": "upgrade",
+      "reason": "蓝花坊不受夜市雨天折租影响，花88元把租金翻到104元。"
+    },
+    {
+      "id": "shop-30-human",
+      "action": "buy",
+      "reason": "现金还有873元，把西岸锡器馆纳入铺面，确保两岸都有租金来源。"
+    },
+    {
+      "id": "shop-33-human",
+      "action": "upgrade",
+      "reason": "花88元升到二级，单次租金可到156元，余额仍能应付临时支出。"
+    },
+    {
+      "id": "tea-36-human",
+      "action": "tea_classic",
+      "reason": "2比1和6比3都是两份茶一份奶，经典配方满足两位客人。"
+    },
+    {
+      "id": "boat-45-human",
+      "action": "boat_finish",
+      "reason": "最后一轮用冲刺，按1、2、3分桨，末段逆流也够用。"
+    }
+  ],
+  "standings": [
+    {
+      "id": "human",
+      "netWorth": 2120,
+      "cash": 1249,
+      "deliveries": 5,
+      "bonus": 940
+    },
+    {
+      "id": "dwarf",
+      "netWorth": 1167,
+      "cash": 976,
+      "deliveries": 0,
+      "bonus": 0
+    },
+    {
+      "id": "elf",
+      "netWorth": 611,
+      "cash": 481,
+      "deliveries": 0,
+      "bonus": 0
+    }
+  ]
+}

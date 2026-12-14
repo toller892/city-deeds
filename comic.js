@@ -5,6 +5,7 @@
   const scenes = {
     monsoon: ['storm', '季风', '压港', 'AMARAN RIBUT', 'thunder'],
     lantern: ['drum', '夜市', '开灯', 'PASAR MALAM', 'lantern'],
+    sell: ['trade', '卖铺', '回款', 'KEDAI DIJUAL', 'coins'],
     buy: ['trade', '旺铺', '到手', 'KEDAI BARU', 'coins'],
     upgrade: ['trade', '扩建', '完工', 'NAIK TARAF', 'lights'],
     penalty: ['fine', '罚单', '突袭', 'DENDA', 'stamp'],
@@ -21,7 +22,7 @@
   const panels = {
     drum: [null, 'festival-top'], boat: ['boat-top', 'boat-bottom'], tea: ['tea-top', 'tea-bottom'],
     monsoon: [null, 'festival-bottom'], lantern: ['honors-bottom', null],
-    buy: [null, 'market-top'], upgrade: ['market-top', null], bonus: [null, 'market-top'],
+    sell: ['market-top', 'market-bottom'], buy: [null, 'market-top'], upgrade: ['market-top', null], bonus: [null, 'market-top'],
     penalty: [null, 'market-bottom'], fee: ['market-bottom', null], bankruptcy: [null, 'market-bottom'],
     finish: [null, 'honors-top'],
   };
@@ -198,7 +199,7 @@
         const plus = show.type === 'lantern';
         const amount = storm ? '夜市租金减半' : plus ? '夜市租金涨五成' :
           show.type === 'finish' ? show.who + '夺冠' :
-          (show.type === 'buy' ? '成交价  ' : show.type === 'upgrade' ? '扩建费  ' : '') + show.amount;
+          (show.type === 'sell' ? '收回  +' : show.type === 'buy' ? '成交价  ' : show.type === 'upgrade' ? '扩建费  ' : '') + show.amount;
         headline(root, amount, show.text, storm || plus ? show.amount : show.champion ? 'Agent · ' + show.champion : '');
       }
       const bar = make('div', 'ink-time');

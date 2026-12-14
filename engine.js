@@ -2,6 +2,7 @@
   'use strict';
 
   const world = typeof module !== 'undefined' && module.exports ? require('./world.js') : globalThis.CityWorld;
+  function createEngine(world) {
   const openingCash = 550;
   const circuitIncome = 110;
   const maintenanceFee = 85;
@@ -42,16 +43,18 @@
   // Deal the next ship order to a player. The deck position comes from the shared RNG,
   // so a seed always deals the same orders in the same sequence.
   // Tiles a player must walk from `position` to cover every district an order draws on,
-  // then reach the next dock. On a 64-tile board this keeps orders on the player's route.
+  // then reach the next dock. Equal-sized districts keep orders on the player's route.
   function orderSpan(state, position, needs) {
+    if (world.orderSpan) return world.orderSpan(state.tiles, position, needs);
     const size = state.tiles.length;
+    const width = size / world.districts.length;
     let reach = 0;
     for (const [key, count] of Object.entries(needs)) {
       const district = world.goods[key].district;
-      const first = district * 8;
-      const inside = Math.floor(position / 8) === district;
+      const first = district * width;
+      const inside = Math.floor(position / width) === district;
       // Already standing in the district: what is left of it now, plus a full lap if a second mark is needed.
-      const end = inside ? (first + 8 - position) : ((first - position + size) % size) + 8;
+      const end = inside ? (first + width - position) : ((first - position + size) % size) + width;
       reach = Math.max(reach, end + (count > 1 && inside ? size : 0));
     }
     let toDock = 0;
@@ -153,6 +156,16 @@
     };
   }
 
+  function salePrice(tile) {
+    return world.market && tile.type === 'property' ? Math.floor(bookValue(tile) * world.market.salePct / 100) : 0;
+  }
+  const pricing = { bookValue, rentFor, salePrice };
+  function releaseShop(tile) {
+    tile.owner = null;
+    tile.level = 0;
+    tile.rent = tile.baseRent;
+  }
+
   // Repay mandatory debts from cash, then sell whole properties back to the bank
   // in board order at half their book value. Creditors receive the actual proceeds.
   function collect(state, player, amount, creditor, type, purpose, extra) {
@@ -161,9 +174,7 @@
       if (tile.owner !== player.id) continue;
       const proceeds = Math.floor(bookValue(tile) / 2);
       player.cash += proceeds;
-      tile.owner = null;
-      tile.level = 0;
-      tile.rent = tile.baseRent;
+      releaseShop(tile);
       record(state, 'liquidation', player.id, `${player.name}清算${tile.name}，收回 ${proceeds} 元。`,
         { tile: index, amount: proceeds });
     }
@@ -405,6 +416,8 @@
       record(state, 'visit', player.id, `${tile.name}已升至二级。`, { tile: player.position });
       return;
     }
+    // The atlas builds one combined offer after landing, including possible sales.
+    if (world.market) return;
     const kind = tile.owner ? 'upgrade' : 'buy';
     const cost = tile.owner ? tile.upgradeCost : tile.price;
     const label = tile.owner ? '升级' : '购置';
@@ -525,6 +538,20 @@
         noticeCard(state, player, tile);
         break;
     }
+    if (world.market && state.phase === 'roll' && !player.bankrupt) {
+      const offer = world.market.menu(state, player, pricing);
+      if (offer) {
+        state.pending = offer;
+        state.phase = 'decision';
+        const label = offer.kind === 'buy' ? '买下' : '扩建';
+        const sale = offer.choices.includes('sell') ? '也可以主动出售一间自有店铺。' : '';
+        const text = offer.kind === 'manage' ? '可以保留或出售自有店铺。' :
+          `可考虑花 ${offer.cost} 元${label}${tile.name}，也可跳过。${sale}`;
+        record(state, 'offer', player.id, player.name + text, { tile: offer.tile, kind: offer.kind, cost: offer.cost }, offer.id);
+      } else if (tile.type === 'property' && tile.owner === null && player.cash < tile.price) {
+        record(state, 'visit', player.id, `${player.name}现款不足，未购买${tile.name}。`, { tile: player.position });
+      }
+    }
     if (state.phase !== 'decision') endTurn(state);
     return true;
   }
@@ -534,32 +561,49 @@
     const offer = state.pending;
     if (!offer || offer.player !== state.current || !offer.choices.includes(action)) return false;
     const player = playerById(state, offer.player);
+    if (meta.sellTile !== undefined && !(world.market && !arcades[offer.kind])) return false;
     if (arcades[offer.kind]) return resolveArcade(state, player, offer, action, meta);
     const tile = state.tiles[offer.tile];
-    let text;
-    if (action === 'pass') {
-      text = `${player.name}放弃本次${offer.kind === 'buy' ? '购铺' : '升级'}。`;
-    } else {
-      if (action !== offer.kind || player.cash < offer.cost) return false;
-      if (action === 'buy' && tile.owner !== null) return false;
-      if (action === 'upgrade' && (tile.owner !== player.id || tile.level >= 2)) return false;
+    const plan = world.market
+      ? world.market.plan(state, player, offer, action, meta.sellTile, pricing)
+      : { trade: action, sale: null };
+    if (!plan) return false;
+    const { trade, sale } = plan;
+    const investing = trade === 'buy' || trade === 'upgrade';
+    if (investing) {
+      if (trade !== offer.kind || player.cash + (sale?.salePrice ?? 0) < offer.cost) return false;
+      if (trade === 'buy' && tile.owner !== null) return false;
+      if (trade === 'upgrade' && (tile.owner !== player.id || tile.level >= 2)) return false;
+    }
+    let text = player.name;
+    if (sale) {
+      releaseShop(state.tiles[sale.tile]);
+      player.cash += sale.salePrice;
+      text += `卖出${sale.name}，收回 ${sale.salePrice} 元。`;
+    }
+    if (trade === 'pass') {
+      text += offer.kind === 'manage' ? '保留现有店铺。' :
+        `放弃本次${offer.kind === 'buy' ? '购铺' : '升级'}。`;
+    } else if (investing) {
       player.cash -= offer.cost;
       tile.owner = player.id;
-      if (action === 'upgrade') {
+      if (trade === 'upgrade') {
         tile.level += 1;
         tile.rent = tile.baseRent * (1 + tile.level);
-        text = `${player.name}支付 ${offer.cost} 元，将${tile.name}升至 ${tile.level} 级。`;
+        text += `支付 ${offer.cost} 元，将${tile.name}升至 ${tile.level} 级。`;
       } else {
-        text = `${player.name}支付 ${offer.cost} 元购入${tile.name}。`;
+        text += `支付 ${offer.cost} 元购入${tile.name}。`;
       }
     }
-    record(state, action, player.id, text, {
-      tile: offer.tile, kind: offer.kind, cost: offer.cost, paid: action === 'pass' ? 0 : offer.cost,
+    const paid = investing ? offer.cost : 0;
+    record(state, trade, player.id, text, {
+      tile: trade === 'sell' ? sale.tile : offer.tile, kind: offer.kind, cost: trade === 'sell' ? 0 : offer.cost, paid,
+      ...(world.market ? { action, balance: player.cash, delta: (sale?.salePrice ?? 0) - paid,
+        ...(sale ? { sale, proceeds: sale.salePrice, sellTile: sale.tile } : {}) } : {}),
       source: meta?.source ?? 'local', model: meta?.model ?? null,
       reason: meta?.reason ?? '', requestId: meta?.requestId ?? null,
     }, offer.id);
-    // A purchase or upgrade comes with a supply contract: one more mark of the shop's goods.
-    if (action !== 'pass') gainCargo(state, player, tile.good, tile.name + '进货契约');
+    if (investing) gainCargo(state, player, tile.good, tile.name + '进货契约');
     endTurn(state);
     return true;
   }
@@ -687,6 +731,10 @@
       }
       return { action: 'drum_steady', reason: '稳打提高命中率，最多损失 15 元。' };
     }
+    if (world.market) {
+      return world.market.decide({ ...offer, good: state.tiles[offer.tile].good },
+        playerById(state, offer.player), state.players, strategy, state.tiles.length);
+    }
     const reserve = strategy === 'expand' ? 0 : strategy === 'cash' ? 280 : 120;
     const remaining = playerById(state, offer.player).cash - offer.cost;
     if (remaining < reserve) return { action: 'pass', reason: `保留 ${reserve} 元周转金。` };
@@ -697,8 +745,11 @@
     encounterPct, openingCash, circuitIncome, maintenanceFee, cargoCap, orderWindow, dockRestock, maxRounds,
     minPlayers, defaultPlayers, maxPlayers, nightMarket, docks: docks.slice(),
     tiles: world.tiles.length, districts: world.districts.length,
+    ...(world.market ? { salePct: world.market.salePct } : {}),
   };
-  const api = { encounters, arcades, arcadePuzzle, scoreArcade, create, roll, applyDecision, localDecision, netWorth, rentFor, orderStatus, goodsText, rules };
+  return { encounters, arcades, arcadePuzzle, scoreArcade, create, roll, applyDecision, localDecision, netWorth, rentFor, salePrice, orderStatus, goodsText, rules };
+  }
+  const api = Object.assign(createEngine(world), { forWorld: createEngine });
   globalThis.CityGame = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

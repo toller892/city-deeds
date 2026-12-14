@@ -3,7 +3,7 @@
 const { createHash, randomBytes, randomInt } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
-const CityGame = require("../engine.js");
+const defaultGame = require("../engine.js");
 
 const maxRooms = 32;
 const strategies = ["steady", "expand", "cash"];
@@ -61,7 +61,7 @@ function event(room, type, player, text, data = {}, decisionId) {
   room.game.events.push({ type, round, turn, player, text, data, ...(decisionId ? { decisionId } : {}) });
 }
 
-function createRooms({ dataFile, turnTimeoutMs = 60000, clock = Date.now } = {}) {
+function createRooms({ gameApi: CityGame = defaultGame, dataFile, turnTimeoutMs = 60000, clock = Date.now } = {}) {
   if (!Number.isSafeInteger(turnTimeoutMs) || turnTimeoutMs < 1 || turnTimeoutMs > 300000) {
     throw new RangeError("turnTimeoutMs must be an integer between 1 and 300000");
   }
@@ -318,6 +318,7 @@ function createRooms({ dataFile, turnTimeoutMs = 60000, clock = Date.now } = {})
       ...base, status: "decision", decisionId: waiting.decisionId, deadlineAt: waiting.deadlineAt,
       remainingMs: Math.max(0, waiting.deadlineAt - clock()),
       allowedActions: game.pending.choices,
+      ...(game.pending.portfolio ? { boardSize: game.tiles.length, orderStatus: CityGame.orderStatus(game, seat.seatId) } : {}),
       offer: { ...game.pending, name: tile.name, rent: tile.rent, good: tile.good, level: tile.level, owner: tile.owner },
       player: { ...player, netWorth: CityGame.netWorth(game, seat.seatId) },
       rivals: game.players.filter(entry => entry.id !== seat.seatId).map(entry => ({
@@ -389,7 +390,7 @@ function createRooms({ dataFile, turnTimeoutMs = 60000, clock = Date.now } = {})
     if (room.game.phase === "finished") room.status = "finished";
   }
 
-  function submitAction({ matchId, decisionId, requestId, action, reason } = {}, key) {
+  function submitAction({ matchId, decisionId, requestId, action, reason, sellTile } = {}, key) {
     const current = find(matchId);
     const seat = seatFor(current, key);
     if (!seat.agentName) throw new GameError(409, "join_required", "请先使用 join_match 入座。");
@@ -399,7 +400,7 @@ function createRooms({ dataFile, turnTimeoutMs = 60000, clock = Date.now } = {})
     const receiptKey = `${seat.seatId}:${requestId}`;
     const previous = current.receipts[receiptKey];
     if (previous) {
-      if (previous.decisionId !== decisionId || previous.action !== action) {
+      if (previous.decisionId !== decisionId || previous.action !== action || previous.sellTile !== sellTile) {
         throw new GameError(409, "request_id_reused", "该 requestId 已用于另一项决定。");
       }
       return previous;
@@ -411,18 +412,22 @@ function createRooms({ dataFile, turnTimeoutMs = 60000, clock = Date.now } = {})
     const room = structuredClone(current);
     const note = displayText(reason, 180);
     if (!room.game.pending.choices.includes(action) || !CityGame.applyDecision(room.game, action, {
-      source: "external-agent", model: seat.agentName, reason: note, requestId,
+      source: "external-agent", model: seat.agentName, reason: note, requestId, sellTile,
     })) {
       if (!room.waiting.rejected) {
         room.waiting.rejected = true;
         event(room, "model_rejected", seat.seatId, `${seat.agentName} 提交了当前不允许的动作。`, {}, decisionId);
         save(room);
       }
-      throw new GameError(422, "invalid_action", "请选择本回合提供的动作。");
+      throw new GameError(422, "invalid_action", "请选择本回合提供的动作。卖铺须指定自己持有的格号，换铺或扩建须选 fundingTiles 中的格号。");
     }
     const resolution = room.game.events.findLast(entry => entry.decisionId === decisionId &&
-      (entry.type === action || (CityGame.arcades[entry.type] && entry.data?.action === action)));
+      (entry.type === action || entry.data?.action === action));
     const receipt = { status: "accepted", matchId, seatId: seat.seatId, decisionId, requestId, action, paid: resolution?.data.paid ?? 0 };
+    if (resolution?.data?.sale) {
+      const { sale, proceeds, delta, balance } = resolution.data;
+      Object.assign(receipt, { sellTile: sale.tile, soldName: sale.name, proceeds, delta, balance });
+    }
     if (CityGame.arcades[resolution?.data?.kind]) {
       const { hits, beats, delta, balance } = resolution.data;
       receipt[resolution.data.kind] = { hits, beats, delta, balance };
@@ -438,9 +443,12 @@ function createRooms({ dataFile, turnTimeoutMs = 60000, clock = Date.now } = {})
     const room = structuredClone(current);
     const { game, waiting } = room;
     if (waiting) {
-      const local = CityGame.localDecision(game, strategies[game.players.findIndex(player => player.id === waiting.seatId) % strategies.length]);
-      event(room, "fallback", waiting.seatId, "Agent 出招超时，这一手由本地策略接管。", { action: local.action }, waiting.decisionId);
-      CityGame.applyDecision(game, local.action, { source: "fallback", reason: local.reason });
+      const trading = Boolean(game.pending.portfolio);
+      const local = trading
+        ? { action: "pass", reason: "Agent 未在时限内决定，本手不做交易。" }
+        : CityGame.localDecision(game, strategies[game.players.findIndex(player => player.id === waiting.seatId) % strategies.length]);
+      event(room, "fallback", waiting.seatId, trading ? local.reason : "Agent 出招超时，这一手由本地策略接管。", { action: local.action }, waiting.decisionId);
+      CityGame.applyDecision(game, local.action, { ...local, source: "fallback" });
       complete(room);
     } else {
       CityGame.roll(game);
@@ -448,11 +456,11 @@ function createRooms({ dataFile, turnTimeoutMs = 60000, clock = Date.now } = {})
         const seat = room.seats.find(entry => entry.seatId === game.pending.player);
         if (seat) {
           room.waiting = { seatId: seat.seatId, decisionId: game.pending.id, deadlineAt: now + roomTimeoutMs(room) };
-          event(room, "agent_turn", seat.seatId, `正在等待 ${seat.agentName} 决定。`, {}, game.pending.id);
+          event(room, "agent_turn", seat.seatId, `正在等待 ${seat.agentName} 决定。`, { choices: game.pending.choices, tile: game.pending.tile }, game.pending.id);
         } else {
           const index = game.players.findIndex(player => player.id === game.current);
           const local = CityGame.localDecision(game, strategies[index % strategies.length]);
-          CityGame.applyDecision(game, local.action, { source: "local", reason: local.reason });
+          CityGame.applyDecision(game, local.action, { ...local, source: "local" });
         }
       }
       if (game.phase === "finished") room.status = "finished";
