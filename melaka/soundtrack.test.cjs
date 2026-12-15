@@ -19,13 +19,65 @@ function openBoard(storage) {
   });
   let now = 0;
   let alarm;
+  const document = Object.assign(new EventTarget(), {
+    hidden: false,
+    body: { append() {} }, createElement: () => ({}),
+    getElementById: id => id === 'music' ? toggle : null,
+  });
+  let audioCtx = null;
+  function makeParam(initial = 0) {
+    return {
+      value: initial,
+      setValueAtTime(v) { this.value = v; },
+      linearRampToValueAtTime(v) { this.value = v; },
+      exponentialRampToValueAtTime(v) { this.value = v; },
+      setTargetAtTime(v) { this.value = v; },
+    };
+  }
+  class FakeAudioContext {
+    constructor() {
+      audioCtx = this;
+      this.state = 'suspended';
+      this.currentTime = 0;
+      this.sampleRate = 8000;
+      this.destination = {};
+      this.gains = [];
+    }
+    createGain() {
+      const node = { gain: makeParam(1), connect() {}, disconnect() {} };
+      this.gains.push(node);
+      return node;
+    }
+    createDynamicsCompressor() {
+      return { threshold: makeParam(0), ratio: makeParam(1), connect() {} };
+    }
+    createBuffer(_, length) {
+      const data = new Float32Array(length);
+      return { getChannelData: () => data };
+    }
+    createOscillator() {
+      return {
+        type: 'sine', frequency: makeParam(440), detune: makeParam(0),
+        connect() {}, start() {}, stop() {},
+      };
+    }
+    createBufferSource() {
+      return {
+        buffer: null, loop: false, playbackRate: makeParam(1),
+        connect() {}, start() {}, stop() {},
+      };
+    }
+    createBiquadFilter() {
+      return { type: 'lowpass', frequency: makeParam(1000), Q: makeParam(1), connect() {} };
+    }
+    async suspend() { this.state = 'suspended'; }
+    async resume() { this.state = 'running'; }
+  }
   const page = vm.createContext({
     Audio: function () { return player; },
+    AudioContext: FakeAudioContext,
     window: events, addEventListener: events.addEventListener.bind(events),
-    document: Object.assign(new EventTarget(), {
-      body: { append() {} }, createElement: () => ({}),
-      getElementById: id => id === 'music' ? toggle : null,
-    }),
+    document,
     location: { protocol: 'https:' },
     localStorage: {
       getItem: key => storage.get(key) ?? null,
@@ -41,7 +93,7 @@ function openBoard(storage) {
   events.dispatchEvent(new Event('harbour-ready'));
   assert.equal(player.paused, true);
   alarm();
-  return { player, toggle, effects: page.CityAudio, alarm: () => alarm() };
+  return { player, toggle, effects: page.CityAudio, document, getAudioCtx: () => audioCtx, alarm: () => alarm() };
 }
 
 test('music and sound effects can be toggled independently and survive a reload', () => {
@@ -96,4 +148,43 @@ test('a dropped stream resumes from the same position unless the player disabled
   alarm();
   assert.equal(player.dataset.state, 'muted');
   assert.equal(player.paused, true);
+});
+
+test('backgrounding the tab silences both music and sound effects, then resumes together', () => {
+  const { player, effects, document, getAudioCtx } = openBoard(new Map());
+  effects.unlock();
+  const ctx = getAudioCtx();
+  assert.equal(ctx.state, 'running');
+  assert.equal(ctx.gains[0].gain.value, 0.9);
+  assert.equal(effects.cue('dice'), true);
+
+  document.hidden = true;
+  document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(player.paused, true);
+  assert.equal(ctx.state, 'suspended');
+  assert.equal(ctx.gains[0].gain.value, 0);
+  assert.equal(effects.cue('dice'), false);
+  assert.equal(effects.log.at(-1).reason, 'hidden');
+
+  // Unmuting while still in background must not leak sound until visible again.
+  effects.setMuted(true);
+  effects.setMuted(false);
+  assert.equal(ctx.gains[0].gain.value, 0);
+  assert.equal(effects.cue('coins'), false);
+
+  document.hidden = false;
+  document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(player.paused, false);
+  assert.equal(ctx.state, 'running');
+  assert.equal(ctx.gains[0].gain.value, 0.9);
+  assert.equal(effects.cue('coins'), true);
+
+  // If the user explicitly muted SFX, returning from background must keep SFX silent.
+  effects.setMuted(true);
+  document.hidden = true;
+  document.dispatchEvent(new Event('visibilitychange'));
+  document.hidden = false;
+  document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(ctx.gains[0].gain.value, 0);
+  assert.equal(effects.cue('dice'), false);
 });

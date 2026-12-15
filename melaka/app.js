@@ -21,6 +21,77 @@ function icon(id, k = id, txt = '') {
 }
 for (let key of Object.keys(icons)) if ($(key)) icon(key, key, $(key).textContent);
 const agentModels = [];
+const trackRingGeo = new T.RingGeometry(0.68, 0.94, 40);
+function makeTrackTagTexture(label, accent) {
+  return tex(448, 116, (g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    const padX = 16,
+      pillH = 68,
+      pillY = 12,
+      r = 34;
+    const text = '★ ' + String(label || '商号').slice(0, 14);
+    g.font = '700 30px "PingFang SC", "Microsoft YaHei", sans-serif';
+    const textW = Math.min(w - 96, g.measureText(text).width);
+    const pillW = Math.max(180, Math.min(w - padX * 2, textW + 84));
+    const x = (w - pillW) / 2;
+    g.save();
+    g.shadowColor = 'rgba(12, 6, 2, 0.72)';
+    g.shadowBlur = 12;
+    g.shadowOffsetY = 4;
+    g.beginPath();
+    g.roundRect(x, pillY, pillW, pillH, r);
+    const bg = g.createLinearGradient(0, pillY, 0, pillY + pillH);
+    bg.addColorStop(0, '#1e3832f5');
+    bg.addColorStop(1, '#0d1f1df5');
+    g.fillStyle = bg;
+    g.fill();
+    g.restore();
+    g.lineWidth = 4;
+    g.strokeStyle = '#ffe197';
+    g.beginPath();
+    g.roundRect(x, pillY, pillW, pillH, r);
+    g.stroke();
+    // Small downward pointer triangle
+    g.fillStyle = '#ffe197';
+    g.beginPath();
+    g.moveTo(w / 2 - 12, pillY + pillH + 1);
+    g.lineTo(w / 2 + 12, pillY + pillH + 1);
+    g.lineTo(w / 2, pillY + pillH + 19);
+    g.closePath();
+    g.fill();
+    // Accent dot inside left edge
+    g.fillStyle = accent || '#ffd978';
+    g.beginPath();
+    g.arc(x + 28, pillY + pillH / 2, 8, 0, TAU);
+    g.fill();
+    g.lineWidth = 2;
+    g.strokeStyle = '#fff4d4';
+    g.stroke();
+    // Crisp text with comfortable side padding
+    g.fillStyle = '#fff5dc';
+    g.textAlign = 'left';
+    g.textBaseline = 'middle';
+    g.fillText(text, x + 48, pillY + pillH / 2 + 1, pillW - 68);
+  });
+}
+function refreshTrackVisuals() {
+  for (const [i, p] of agentModels.entries()) {
+    const tracked = Boolean(battle.tracked && p.seat === battle.tracked);
+    if (p.trackRing) p.trackRing.visible = tracked;
+    if (p.trackTag) {
+      p.trackTag.visible = tracked;
+      if (tracked) {
+        const label = typeof displayName === 'function' ? displayName(p.seat) : p.name;
+        if (p.trackLabel !== label) {
+          p.trackTag.material.map?.dispose();
+          p.trackTag.material.map = makeTrackTagTexture(label, palette[i]);
+          p.trackTag.material.needsUpdate = true;
+          p.trackLabel = label;
+        }
+      }
+    }
+  }
+}
 function syncPeople(game) {
   for (const [i, seat] of game.players.entries()) {
     if (!agentModels[i]) {
@@ -37,6 +108,35 @@ function syncPeople(game) {
         post(stand, 0, y, 0, r, r, 0.041, gold, 40, metals);
       post(stand, 0, 0.244, 0, 0.46, 0.474, 0.055, p.col, 40);
       finish(root);
+      const trackRing = new T.Mesh(
+        trackRingGeo,
+        new T.MeshBasicMaterial({
+          color: 0xffdf7a,
+          transparent: true,
+          opacity: 0.9,
+          side: T.DoubleSide,
+          depthWrite: false,
+        }),
+      );
+      trackRing.rotation.x = -PI / 2;
+      trackRing.position.y = 0.036;
+      trackRing.visible = false;
+      root.add(trackRing);
+      p.trackRing = trackRing;
+      const trackTag = new T.Sprite(
+        new T.SpriteMaterial({
+          transparent: true,
+          depthTest: false,
+          depthWrite: false,
+        }),
+      );
+      trackTag.scale.set(3.45, 0.89, 1);
+      trackTag.position.y = 2.62;
+      trackTag.renderOrder = 60;
+      trackTag.visible = false;
+      root.add(trackTag);
+      p.trackTag = trackTag;
+      p.trackLabel = '';
       let s = new T.Mesh(planeG, new T.MeshBasicMaterial({ transparent: true, map: shade.map, depthWrite: false }));
       s.scale.set(1.79, 1.65, 1);
       s.rotation.x = -PI / 2;
@@ -68,6 +168,7 @@ function syncPeople(game) {
     p.at = seat.position;
   }
   agentModels.forEach((p, i) => (p.root.visible = !!game.players[i] && !game.players[i].bankrupt));
+  refreshTrackVisuals();
 }
 let clock = 0,
   acting = null,
@@ -167,8 +268,16 @@ function animatePeople(t) {
       }
     }
     p.sunShade.material.opacity = 0.67 - night.value * 0.43;
+    const isTracked = Boolean(battle.tracked && p.seat === battle.tracked);
+    if (isTracked) size = max(size, 0.9);
     p.root.scale.setScalar(size);
     p.root.position.set(x, base + 0.069 + lift, z);
+    if (p.trackRing?.visible) {
+      const pulse = 1 + 0.11 * sin(t * 4.2);
+      p.trackRing.scale.setScalar(pulse);
+      p.trackRing.material.opacity = 0.66 + 0.28 * (0.5 + 0.5 * sin(t * 4.2));
+    }
+    if (p.trackTag?.visible) p.trackTag.position.y = 2.66 + 0.09 * sin(t * 3.1);
     if (!paused)
       p.rig.rotation.y += Math.atan2(sin(heading - p.rig.rotation.y), cos(heading - p.rig.rotation.y)) * 0.32;
     p.model.pose(t, step, moving, false, sin(t * 0.6 + p.id) * 0.13, action, progress);
@@ -194,7 +303,11 @@ function choose(m) {
   transition = startCam ? 0 : 1;
   tourT = 0;
   modes.forEach((i) => $(i).setAttribute('aria-pressed', i === m ? 'true' : 'false'));
-  if (m === 'follow') focusRoad = agentModels.find((p) => p.seat === battle.focus) || agentModels[0];
+  if (m === 'follow') {
+    const targetSeat = typeof followTargetSeat === 'function' ? followTargetSeat() : battle.focus;
+    focusRoad = agentModels.find((p) => p.seat === targetSeat) || agentModels[0];
+  }
+  if (typeof renderTrackBar === 'function') renderTrackBar();
 }
 function shot(m, t) {
   let f = sin(t * 0.19);
@@ -213,6 +326,7 @@ function shot(m, t) {
       37.4,
     ];
   if (m === 'follow') {
+    if (!focusRoad) return shot('wide', t);
     const { x, y, z } = focusRoad.root.position;
     return [x - 2.72, 7.54 + y, z + 10.45, x, 1.38 + y, z - 0.67, 36];
   }
@@ -253,6 +367,7 @@ function manual() {
   mode = 'free';
   document.body.classList.remove('detail');
   for (let m of modes) $(m).setAttribute('aria-pressed', 'false');
+  if (typeof renderTrackBar === 'function') renderTrackBar();
 }
 let grip = null;
 const stage = $('stage');

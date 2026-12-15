@@ -21,13 +21,23 @@
   const listeners = new Set();
   let capture = null;
 
+  const isHidden = () => Boolean(globalThis.document?.hidden);
+
+  function syncVisibility() {
+    if (!ctx) return;
+    const silent = muted || isHidden();
+    if (master) master.gain.setTargetAtTime(silent ? 0 : 0.9, ctx.currentTime, silent ? 0.02 : 0.05);
+    if (isHidden()) ctx.suspend?.()?.catch?.(() => {});
+    else if (unlocked) ctx.resume?.()?.catch?.(() => {});
+  }
+
   function ensure() {
     if (ctx) return ctx;
     const Context = globalThis.AudioContext || globalThis.webkitAudioContext;
     if (!Context) return null;
     ctx = new Context({ latencyHint: 'interactive' });
     master = ctx.createGain();
-    master.gain.value = muted ? 0 : 0.9;
+    master.gain.value = muted || isHidden() ? 0 : 0.9;
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -16;
     comp.ratio.value = 4;
@@ -51,12 +61,13 @@
     if (unlocked) return;
     if (!ensure()) return;
     unlocked = true;
-    ctx.resume?.();
+    syncVisibility();
     record('unlock', true, '');
     setWeather(weather);
   }
   addEventListener('pointerdown', unlock, { capture: true });
   addEventListener('keydown', unlock, { capture: true });
+  globalThis.document?.addEventListener?.('visibilitychange', syncVisibility);
 
   function record(cue, played, reason, options) {
     const entry = { t: Math.round(performance.now()), cue, played, reason, speed };
@@ -296,6 +307,7 @@
     if (options.speed) speed = options.speed;
     if (!unlocked) { if (name !== 'step') record(name, false, 'locked'); return false; }
     if (muted) { if (name !== 'step') record(name, false, 'muted'); return false; }
+    if (isHidden()) { if (name !== 'step') record(name, false, 'hidden'); return false; }
     const blocked = gate(name);
     if (blocked) { if (name !== 'step') record(name, false, blocked); return false; }
     const previousOutput = cueOutput;
@@ -319,7 +331,7 @@
     let output = null;
     return {
       cue(name, options) {
-        if (unlocked && !muted && !output) {
+        if (unlocked && !muted && !isHidden() && !output) {
           output = ctx.createGain();
           output.connect(master);
         }
@@ -370,7 +382,7 @@
   function setMuted(value) {
     muted = Boolean(value);
     try { localStorage.setItem(KEY, muted ? 'off' : 'on'); } catch { /* storage may be unavailable */ }
-    if (master) master.gain.setTargetAtTime(muted ? 0 : 0.9, ctx.currentTime, 0.05);
+    if (master) master.gain.setTargetAtTime(muted || isHidden() ? 0 : 0.9, ctx.currentTime, 0.05);
     record(muted ? 'mute' : 'unmute', true, '');
   }
 

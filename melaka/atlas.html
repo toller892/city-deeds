@@ -573,7 +573,7 @@ h4 {
 }
 #agents {
   left: 1.65vw;
-  width: clamp(190px, 16vw, 290px);
+  width: clamp(228px, 19vw, 320px);
   padding: 9px 11px 11px;
 }
 #ledger {
@@ -594,30 +594,153 @@ h4 {
   max-height: 169px;
   overflow: auto;
   scrollbar-width: thin;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rank-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 7px;
+  transition: background-color 0.2s, box-shadow 0.2s;
+}
+.rank-row.active {
+  background: linear-gradient(110deg, #d79c3c46, #ffd98a11);
+}
+.rank-row.tracked {
+  order: -1;
+  background: linear-gradient(110deg, #e5b34f52, #ffd98a1f);
+  box-shadow: inset 0 0 0 1px #ffdf92a8;
 }
 .rank {
   display: flex;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   justify-content: flex-start;
   line-height: 24px;
-  padding: 3px 7px;
-  gap: 8px;
+  padding: 3px 6px 3px 7px;
+  gap: 6px;
   border-radius: 6px;
   font: 500 13px var(--sans);
   height: 31px;
 }
-.rank.active {
-  background: linear-gradient(110deg, #d79c3c46, #ffd98a11);
-  color: #ffe79e;
+.rank-row.active .rank,
+.rank-row.tracked .rank {
+  color: #ffe9a8;
 }
 .rank > b {
   margin-left: auto;
-  font: bold 15px Georgia;
+  flex: none;
+  font: bold 14px Georgia;
 }
 .rank > span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.agent-tag {
+  flex: none;
+  font: 700 10px/1.2 var(--sans);
+  padding: 2px 4px;
+  border-radius: 4px;
+  background: #e6b85a38;
+  border: 1px solid #ffd88685;
+  color: #ffe59e;
+  letter-spacing: 0.02em;
+}
+.agent-tag.open {
+  background: #ffffff14;
+  border-color: #d8c8a455;
+  color: #d8cdb6;
+}
+.track-pin {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin-right: 3px;
+  border-radius: 6px;
+  color: #e6cfa08c;
+  font: 600 13px/1 var(--sans);
+}
+.track-pin:hover {
+  color: #ffe7a8;
+  background: #dca45138;
+}
+.track-pin[aria-pressed='true'] {
+  color: #2c1b0a;
+  background: linear-gradient(#ffe3a0, #d49642);
+  box-shadow: 0 1px 6px #180c0455;
+}
+#trackBar {
+  position: absolute;
+  top: calc(3.4vh + 55px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 10px 5px 12px;
+  border-radius: 22px;
+  border-color: #ffde94c9;
+  font: 500 13px var(--sans);
+  color: #fff2d4;
+  white-space: nowrap;
+  max-width: min(680px, 76vw);
+  z-index: 5;
+}
+#trackBar .track-info {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  overflow: hidden;
+}
+#trackBar .track-name {
+  font-weight: 700;
+  color: #ffe299;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#trackBar .track-meta {
+  color: #e6d7b6;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#trackBar .track-turn {
+  font: 700 11px var(--sans);
+  padding: 2px 7px;
+  border-radius: 10px;
+  background: linear-gradient(#f5c76b, #c98635);
+  color: #29180a;
+}
+#trackBar .track-btn {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 13px;
+  border: 1px solid #e7c07473;
+  background: #1b312a;
+  color: #ffebc2;
+  font: 600 12px var(--sans);
+}
+#trackBar .track-btn:hover {
+  background: #5b3e1f;
+}
+#trackBar .track-btn[aria-pressed='true'] {
+  background: linear-gradient(#ffe3a5, #d49541);
+  color: #2c1a0a;
+  border-color: #ffe7ad;
+}
+#trackBar .track-close {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 50%;
+  font: 700 15px/1 Georgia;
+}
+body.has-track:not(.voyage) #callout {
+  top: calc(3.4vh + 104px);
 }
 .chip {
   display: inline-block;
@@ -859,6 +982,17 @@ select {
 }
 #sheetMain button:disabled {
   opacity: 0.5;
+}
+#sheetMain .line-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+#sheetMain button.track-active {
+  background: linear-gradient(#ffe3a5, #d9a451);
+  color: #2c2012;
+  border-color: #ffebba;
 }
 #sheetMain .actions,
 #decision .actions {
@@ -1119,6 +1253,18 @@ select,
   color: #241d12;
   background: linear-gradient(#ffe3ac, #e9ac59);
 }
+#routeBar button.has-tracked {
+  box-shadow: inset 0 0 0 1.5px #ffe299, 0 0 10px #f2be5c44;
+  color: #fff2cf;
+}
+#routeBar button[aria-pressed='true'].has-tracked {
+  color: #241d12;
+  box-shadow: inset 0 0 0 1.5px #fff5d6, 0 0 12px #ffda8266;
+}
+#routeBar button.has-tracked small:not(:empty) {
+  background: #d99126;
+  color: #241407;
+}
 #routeBar small:not(:empty) {
   font: 700 11px Georgia;
   background: #b54626;
@@ -1205,6 +1351,19 @@ select,
   height: 8px;
   border-radius: 50%;
   border: 1px solid #ffe3b2;
+}
+.mapTile i.tracked-dot {
+  width: 11px;
+  height: 11px;
+  border: 2px solid #fff7d6;
+  box-shadow: 0 0 0 2px #f2b749, 0 0 8px #ffd97d;
+}
+#sheetMain .regionRow button.owned-tracked {
+  background: linear-gradient(135deg, #4b391a9c, #243326d9);
+  border-color: #f3c8707a;
+}
+#sheetMain .regionRow button.has-tracked {
+  box-shadow: inset 0 0 0 1.5px #ffe399, 0 0 10px #f3be5952;
 }
 .voyage #callout {
   top: 12vh;
@@ -1388,6 +1547,7 @@ SOFTWARE.
 <div class="scorebar ui etched">
 <button id="atlas" title="查看全体商号和资产分布">全图 · 80 格</button><button id="setup" title="新局、巡游八景与联机房间">本地对局</button><span id="round"></span><span id="weather"></span><button id="lobby">联机房间</button>
 </div>
+<div id="trackBar" class="etched ui" hidden aria-live="polite"></div>
 <div class="controls ui">
 <button id="music" class="round sound-switch" type="button" aria-label="背景音乐">
   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17V6l11-3v12M9 10l11-3"/><ellipse cx="6" cy="17.5" rx="3" ry="2.5"/><ellipse cx="17" cy="15.5" rx="3" ry="2.5"/><path class="off" d="M3 3l18 18"/></svg><span>音乐</span>
@@ -7357,13 +7517,23 @@ function makeRoute(river) {
   const listeners = new Set();
   let capture = null;
 
+  const isHidden = () => Boolean(globalThis.document?.hidden);
+
+  function syncVisibility() {
+    if (!ctx) return;
+    const silent = muted || isHidden();
+    if (master) master.gain.setTargetAtTime(silent ? 0 : 0.9, ctx.currentTime, silent ? 0.02 : 0.05);
+    if (isHidden()) ctx.suspend?.()?.catch?.(() => {});
+    else if (unlocked) ctx.resume?.()?.catch?.(() => {});
+  }
+
   function ensure() {
     if (ctx) return ctx;
     const Context = globalThis.AudioContext || globalThis.webkitAudioContext;
     if (!Context) return null;
     ctx = new Context({ latencyHint: 'interactive' });
     master = ctx.createGain();
-    master.gain.value = muted ? 0 : 0.9;
+    master.gain.value = muted || isHidden() ? 0 : 0.9;
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -16;
     comp.ratio.value = 4;
@@ -7387,12 +7557,13 @@ function makeRoute(river) {
     if (unlocked) return;
     if (!ensure()) return;
     unlocked = true;
-    ctx.resume?.();
+    syncVisibility();
     record('unlock', true, '');
     setWeather(weather);
   }
   addEventListener('pointerdown', unlock, { capture: true });
   addEventListener('keydown', unlock, { capture: true });
+  globalThis.document?.addEventListener?.('visibilitychange', syncVisibility);
 
   function record(cue, played, reason, options) {
     const entry = { t: Math.round(performance.now()), cue, played, reason, speed };
@@ -7632,6 +7803,7 @@ function makeRoute(river) {
     if (options.speed) speed = options.speed;
     if (!unlocked) { if (name !== 'step') record(name, false, 'locked'); return false; }
     if (muted) { if (name !== 'step') record(name, false, 'muted'); return false; }
+    if (isHidden()) { if (name !== 'step') record(name, false, 'hidden'); return false; }
     const blocked = gate(name);
     if (blocked) { if (name !== 'step') record(name, false, blocked); return false; }
     const previousOutput = cueOutput;
@@ -7655,7 +7827,7 @@ function makeRoute(river) {
     let output = null;
     return {
       cue(name, options) {
-        if (unlocked && !muted && !output) {
+        if (unlocked && !muted && !isHidden() && !output) {
           output = ctx.createGain();
           output.connect(master);
         }
@@ -7706,7 +7878,7 @@ function makeRoute(river) {
   function setMuted(value) {
     muted = Boolean(value);
     try { localStorage.setItem(KEY, muted ? 'off' : 'on'); } catch { /* storage may be unavailable */ }
-    if (master) master.gain.setTargetAtTime(muted ? 0 : 0.9, ctx.currentTime, 0.05);
+    if (master) master.gain.setTargetAtTime(muted || isHidden() ? 0 : 0.9, ctx.currentTime, 0.05);
     record(muted ? 'mute' : 'unmute', true, '');
   }
 
@@ -13251,6 +13423,77 @@ function icon(id, k = id, txt = '') {
 }
 for (let key of Object.keys(icons)) if ($(key)) icon(key, key, $(key).textContent);
 const agentModels = [];
+const trackRingGeo = new T.RingGeometry(0.68, 0.94, 40);
+function makeTrackTagTexture(label, accent) {
+  return tex(448, 116, (g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    const padX = 16,
+      pillH = 68,
+      pillY = 12,
+      r = 34;
+    const text = '★ ' + String(label || '商号').slice(0, 14);
+    g.font = '700 30px "PingFang SC", "Microsoft YaHei", sans-serif';
+    const textW = Math.min(w - 96, g.measureText(text).width);
+    const pillW = Math.max(180, Math.min(w - padX * 2, textW + 84));
+    const x = (w - pillW) / 2;
+    g.save();
+    g.shadowColor = 'rgba(12, 6, 2, 0.72)';
+    g.shadowBlur = 12;
+    g.shadowOffsetY = 4;
+    g.beginPath();
+    g.roundRect(x, pillY, pillW, pillH, r);
+    const bg = g.createLinearGradient(0, pillY, 0, pillY + pillH);
+    bg.addColorStop(0, '#1e3832f5');
+    bg.addColorStop(1, '#0d1f1df5');
+    g.fillStyle = bg;
+    g.fill();
+    g.restore();
+    g.lineWidth = 4;
+    g.strokeStyle = '#ffe197';
+    g.beginPath();
+    g.roundRect(x, pillY, pillW, pillH, r);
+    g.stroke();
+    // Small downward pointer triangle
+    g.fillStyle = '#ffe197';
+    g.beginPath();
+    g.moveTo(w / 2 - 12, pillY + pillH + 1);
+    g.lineTo(w / 2 + 12, pillY + pillH + 1);
+    g.lineTo(w / 2, pillY + pillH + 19);
+    g.closePath();
+    g.fill();
+    // Accent dot inside left edge
+    g.fillStyle = accent || '#ffd978';
+    g.beginPath();
+    g.arc(x + 28, pillY + pillH / 2, 8, 0, TAU);
+    g.fill();
+    g.lineWidth = 2;
+    g.strokeStyle = '#fff4d4';
+    g.stroke();
+    // Crisp text with comfortable side padding
+    g.fillStyle = '#fff5dc';
+    g.textAlign = 'left';
+    g.textBaseline = 'middle';
+    g.fillText(text, x + 48, pillY + pillH / 2 + 1, pillW - 68);
+  });
+}
+function refreshTrackVisuals() {
+  for (const [i, p] of agentModels.entries()) {
+    const tracked = Boolean(battle.tracked && p.seat === battle.tracked);
+    if (p.trackRing) p.trackRing.visible = tracked;
+    if (p.trackTag) {
+      p.trackTag.visible = tracked;
+      if (tracked) {
+        const label = typeof displayName === 'function' ? displayName(p.seat) : p.name;
+        if (p.trackLabel !== label) {
+          p.trackTag.material.map?.dispose();
+          p.trackTag.material.map = makeTrackTagTexture(label, palette[i]);
+          p.trackTag.material.needsUpdate = true;
+          p.trackLabel = label;
+        }
+      }
+    }
+  }
+}
 function syncPeople(game) {
   for (const [i, seat] of game.players.entries()) {
     if (!agentModels[i]) {
@@ -13267,6 +13510,35 @@ function syncPeople(game) {
         post(stand, 0, y, 0, r, r, 0.041, gold, 40, metals);
       post(stand, 0, 0.244, 0, 0.46, 0.474, 0.055, p.col, 40);
       finish(root);
+      const trackRing = new T.Mesh(
+        trackRingGeo,
+        new T.MeshBasicMaterial({
+          color: 0xffdf7a,
+          transparent: true,
+          opacity: 0.9,
+          side: T.DoubleSide,
+          depthWrite: false,
+        }),
+      );
+      trackRing.rotation.x = -PI / 2;
+      trackRing.position.y = 0.036;
+      trackRing.visible = false;
+      root.add(trackRing);
+      p.trackRing = trackRing;
+      const trackTag = new T.Sprite(
+        new T.SpriteMaterial({
+          transparent: true,
+          depthTest: false,
+          depthWrite: false,
+        }),
+      );
+      trackTag.scale.set(3.45, 0.89, 1);
+      trackTag.position.y = 2.62;
+      trackTag.renderOrder = 60;
+      trackTag.visible = false;
+      root.add(trackTag);
+      p.trackTag = trackTag;
+      p.trackLabel = '';
       let s = new T.Mesh(planeG, new T.MeshBasicMaterial({ transparent: true, map: shade.map, depthWrite: false }));
       s.scale.set(1.79, 1.65, 1);
       s.rotation.x = -PI / 2;
@@ -13298,6 +13570,7 @@ function syncPeople(game) {
     p.at = seat.position;
   }
   agentModels.forEach((p, i) => (p.root.visible = !!game.players[i] && !game.players[i].bankrupt));
+  refreshTrackVisuals();
 }
 let clock = 0,
   acting = null,
@@ -13397,8 +13670,16 @@ function animatePeople(t) {
       }
     }
     p.sunShade.material.opacity = 0.67 - night.value * 0.43;
+    const isTracked = Boolean(battle.tracked && p.seat === battle.tracked);
+    if (isTracked) size = max(size, 0.9);
     p.root.scale.setScalar(size);
     p.root.position.set(x, base + 0.069 + lift, z);
+    if (p.trackRing?.visible) {
+      const pulse = 1 + 0.11 * sin(t * 4.2);
+      p.trackRing.scale.setScalar(pulse);
+      p.trackRing.material.opacity = 0.66 + 0.28 * (0.5 + 0.5 * sin(t * 4.2));
+    }
+    if (p.trackTag?.visible) p.trackTag.position.y = 2.66 + 0.09 * sin(t * 3.1);
     if (!paused)
       p.rig.rotation.y += Math.atan2(sin(heading - p.rig.rotation.y), cos(heading - p.rig.rotation.y)) * 0.32;
     p.model.pose(t, step, moving, false, sin(t * 0.6 + p.id) * 0.13, action, progress);
@@ -13424,7 +13705,11 @@ function choose(m) {
   transition = startCam ? 0 : 1;
   tourT = 0;
   modes.forEach((i) => $(i).setAttribute('aria-pressed', i === m ? 'true' : 'false'));
-  if (m === 'follow') focusRoad = agentModels.find((p) => p.seat === battle.focus) || agentModels[0];
+  if (m === 'follow') {
+    const targetSeat = typeof followTargetSeat === 'function' ? followTargetSeat() : battle.focus;
+    focusRoad = agentModels.find((p) => p.seat === targetSeat) || agentModels[0];
+  }
+  if (typeof renderTrackBar === 'function') renderTrackBar();
 }
 function shot(m, t) {
   let f = sin(t * 0.19);
@@ -13443,6 +13728,7 @@ function shot(m, t) {
       37.4,
     ];
   if (m === 'follow') {
+    if (!focusRoad) return shot('wide', t);
     const { x, y, z } = focusRoad.root.position;
     return [x - 2.72, 7.54 + y, z + 10.45, x, 1.38 + y, z - 0.67, 36];
   }
@@ -13483,6 +13769,7 @@ function manual() {
   mode = 'free';
   document.body.classList.remove('detail');
   for (let m of modes) $(m).setAttribute('aria-pressed', 'false');
+  if (typeof renderTrackBar === 'function') renderTrackBar();
 }
 let grip = null;
 const stage = $('stage');
@@ -13662,6 +13949,8 @@ const battle = {
   kind: 'auto',
   speed: 1,
   focus: 'human',
+  tracked: null,
+  trackLock: false,
   running: false,
   pending: false,
   busy: false,
@@ -13670,12 +13959,127 @@ const battle = {
 };
 const waitFor = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => '&#' + ch.charCodeAt(0) + ';');
-const seatName = (id) => battle.game.players.find((p) => p.id === id)?.name || '商会';
+const seatName = (id) => battle.game?.players.find((p) => p.id === id)?.name || '商会';
+const externalEntrant = (id) => battle.room?.entrants.find((p) => p.seatId === id) || null;
+const externalName = (id) => externalEntrant(id)?.agentName || '';
+const displayName = (id) => externalName(id) || seatName(id);
+const fullLabel = (id) => {
+  const agent = externalName(id),
+    house = seatName(id);
+  return agent && agent !== house ? agent + ' · ' + house : house;
+};
 const modelName = (id) =>
-  battle.room?.entrants.find((p) => p.seatId === id)?.agentName ||
+  externalName(id) ||
   (id === 'human' ? { manual: '你', replay: 'Codex 回放' }[battle.kind] || '规则人机' : '规则人机');
+const trackedPlayer = () => (battle.tracked ? battle.game?.players.find((p) => p.id === battle.tracked) || null : null);
+const isTrackedLocked = () => Boolean(battle.trackLock && trackedPlayer() && !trackedPlayer().bankrupt);
+const followTargetSeat = () => (trackedPlayer() && !trackedPlayer().bankrupt ? battle.tracked : battle.focus);
 const chip = (i) => '<i class="chip" style="background:' + palette[i] + '"></i>';
 let skipScene, runTimer, headlineTimer;
+function syncTrackUrl() {
+  if (!battle.room || location.protocol === 'file:') return;
+  const url = new URL(battle.room.watchPath, location.origin);
+  if (battle.tracked) url.searchParams.set('track', battle.tracked);
+  history.replaceState(null, '', url.pathname + url.search);
+}
+function saveTrackPref(id) {
+  if (!battle.room) return;
+  const key = 'melaka-track-' + battle.room.matchId;
+  try {
+    if (id) localStorage.setItem(key, id);
+    else localStorage.removeItem(key);
+  } catch { /* ignore storage restrictions */ }
+}
+function locateTracked(lock = true) {
+  const p = trackedPlayer();
+  if (!p) return;
+  if (lock) battle.trackLock = true;
+  if (voyage) {
+    stopTour();
+    enterDistrict(districtOf(p.position), true);
+  }
+  if (mode === 'follow') focusRoad = agentModels.find((m) => m.seat === p.id) || focusRoad;
+  if (battle.room) roomNote(battle.room);
+  else {
+    const tile = battle.game.tiles[p.position],
+      place = voyage ? places[districtOf(p.position)].title : '马六甲河畔';
+    report('★ 正在追踪 · ' + place, fullLabel(p.id), '当前停在' + tile.name + '，现金 ' + p.cash + ' 元。');
+  }
+  pausedDirty = true;
+  refresh();
+}
+function setTracked(id, { toggle = false, closeSheet = false, silent = false, lock = true } = {}) {
+  if (!id || (toggle && battle.tracked === id)) {
+    const had = Boolean(battle.tracked);
+    battle.tracked = null;
+    battle.trackLock = false;
+    saveTrackPref(null);
+    syncTrackUrl();
+    if (typeof refreshTrackVisuals === 'function') refreshTrackVisuals();
+    if (mode === 'follow') focusRoad = agentModels.find((m) => m.seat === battle.focus) || agentModels[0];
+    pausedDirty = true;
+    refresh();
+    if (had && !silent) tip('已取消追踪，恢复全局观战');
+    return;
+  }
+  const p = battle.game?.players.find((x) => x.id === id);
+  if (!p) return;
+  battle.tracked = p.id;
+  battle.trackLock = Boolean(lock);
+  saveTrackPref(p.id);
+  syncTrackUrl();
+  if (typeof refreshTrackVisuals === 'function') refreshTrackVisuals();
+  if (closeSheet && $('sheet').open) $('sheet').close();
+  if (voyage) {
+    stopTour();
+    enterDistrict(districtOf(p.position), !silent);
+  }
+  if (mode === 'follow') focusRoad = agentModels.find((m) => m.seat === p.id) || focusRoad;
+  pausedDirty = true;
+  refresh();
+  if (!silent) tip('已追踪 ' + displayName(p.id) + (battle.trackLock ? ' · 视角已锁定' : ''));
+}
+function renderTrackBar() {
+  const bar = $('trackBar');
+  if (!bar) return;
+  const p = trackedPlayer();
+  document.body.classList.toggle('has-track', !!p);
+  if (!p) {
+    bar.hidden = true;
+    bar.innerHTML = '';
+    return;
+  }
+  const g = battle.game,
+    i = g.players.indexOf(p),
+    tile = g.tiles[p.position],
+    district = voyage ? places[districtOf(p.position)].name + ' · ' : '',
+    waiting = battle.room?.waiting?.seatId === p.id,
+    worth = CityGame.netWorth(g, p.id);
+  bar.hidden = false;
+  bar.innerHTML =
+    '<div class="track-info">' +
+    chip(i) +
+    '<span class="track-name">' +
+    esc(fullLabel(p.id)) +
+    '</span>' +
+    (waiting ? '<span class="track-turn">思考中</span>' : '') +
+    '<span class="track-meta">' +
+    esc(district + tile.name) +
+    ' · ' +
+    (p.bankrupt ? '已退市' : '现金 ' + p.cash + ' / 净值 ' + worth) +
+    '</span></div>' +
+    '<button type="button" class="track-btn" data-track-act="lock" aria-pressed="' +
+    String(battle.trackLock) +
+    '" title="' +
+    (battle.trackLock ? '当前已锁定视角，点击定位到所在街区' : '点击回到目标所在街区并锁定视角') +
+    '">' +
+    (battle.trackLock ? '已锁定' : '回到它') +
+    '</button>' +
+    '<button type="button" class="track-btn" data-track-act="follow" aria-pressed="' +
+    String(mode === 'follow') +
+    '" title="近景跟拍此商号">跟拍</button>' +
+    '<button type="button" class="track-btn track-close" data-track-act="clear" title="取消追踪" aria-label="取消追踪">×</button>';
+}
 function report(label, title, detail) {
   $('context').textContent = label;
   $('newsline').textContent = title;
@@ -13700,27 +14104,54 @@ function refresh() {
   $('weather').textContent = { rain: '季风暴雨', clear: '晴朗', lantern: '夜市灯会' }[g.weather.kind];
   if (voyage) refreshAtlas();
   $('roster').innerHTML = g.players
-    .map(
-      (p, i) =>
-        '<button data-i="' +
-        i +
-        '" class="rank ' +
-        (p.id === battle.focus ? 'active' : '') +
-        '" title="' +
-        esc(modelName(p.id)) +
+    .map((p, i) => {
+      const entrant = externalEntrant(p.id),
+        agent = entrant?.agentName || '',
+        tracked = p.id === battle.tracked,
+        active = p.id === battle.focus;
+      const badge = entrant
+        ? '<em class="agent-tag' + (agent ? '' : ' open') + '">' + (agent ? 'AI' : '席') + '</em>'
+        : '';
+      const tipText =
+        fullLabel(p.id) +
         ' · ' +
-        esc(g.tiles[p.position].name) +
+        (agent ? '外部 Agent' : entrant ? '等待 Agent 入席' : modelName(p.id)) +
+        ' · ' +
+        g.tiles[p.position].name;
+      return (
+        '<div class="rank-row' +
+        (active ? ' active' : '') +
+        (tracked ? ' tracked' : '') +
+        '"><button type="button" data-i="' +
+        i +
+        '" class="rank" title="' +
+        esc(tipText) +
         '">' +
         chip(i) +
+        badge +
         '<span>' +
-        esc(p.name) +
+        esc(agent || p.name) +
         '</span><b>' +
         (p.bankrupt ? '退市' : p.cash) +
-        '</b></button>',
-    )
+        '</b></button><button type="button" class="track-pin" data-track="' +
+        esc(p.id) +
+        '" aria-pressed="' +
+        String(tracked) +
+        '" title="' +
+        (tracked ? '取消追踪' : '追踪 ' + esc(agent || p.name)) +
+        '" aria-label="' +
+        (tracked ? '取消追踪 ' : '追踪 ') +
+        esc(agent || p.name) +
+        '">' +
+        (tracked ? '★' : '☆') +
+        '</button></div>'
+      );
+    })
     .join('');
-  const active = $('roster').querySelector('.active');
-  if (active && g.players.length > 5) $('roster').scrollTop = active.offsetTop - $('roster').offsetTop - 62;
+  const active = $('roster').querySelector('.rank-row.active');
+  if (battle.tracked) $('roster').scrollTop = 0;
+  else if (active && g.players.length > 5) $('roster').scrollTop = active.offsetTop - $('roster').offsetTop - 62;
+  renderTrackBar();
   $('ledger').innerHTML = '商号账本 <span>现金 · 元 ›</span>';
   $('speed').textContent = battle.speed + '×';
   $('speed').disabled = live;
@@ -13749,7 +14180,7 @@ function refresh() {
 function settle(game, celebrate) {
   syncPeople(game);
   syncShops(game, celebrate);
-  if (mode === 'follow') focusRoad = agentModels.find((p) => p.seat === battle.focus) || agentModels[0];
+  if (mode === 'follow') focusRoad = agentModels.find((p) => p.seat === followTargetSeat()) || agentModels[0];
   CityAudio.setWeather(game.weather.kind);
   pausedDirty = true;
   refresh();
@@ -13768,6 +14199,8 @@ function resetBoard(g, kind, room = null) {
     kind,
     room,
     focus: g.current || g.winner,
+    tracked: null,
+    trackLock: false,
     running: false,
     busy: false,
     pending: false,
@@ -13801,16 +14234,33 @@ function newMatch(kind = 'auto', players = 3, seedValue = 842) {
 async function travel(ev, speed) {
   const p = agentModels.find((q) => q.seat === ev.player);
   if (!p) return;
+  const lockedOther = isTrackedLocked() && ev.player !== battle.tracked;
+  const isTrackedTurn = Boolean(battle.tracked && ev.player === battle.tracked);
   battle.focus = ev.player;
-  if (mode === 'follow' && focusRoad !== p) choose('follow');
-  else if (mode === 'purchase') choose('wide');
   const { from, to, dice } = ev.data;
-  if (voyage) {
-    stopTour();
-    enterDistrict(districtOf(from), true);
-  }
   const n = dice[0] + dice[1],
     tile = battle.game.tiles[to];
+  const controller = modelName(ev.player),
+    actorLabel = displayName(ev.player);
+  if (lockedOther && voyage && districtOf(from) !== viewDistrict && districtOf(to) !== viewDistrict) {
+    p.at = to;
+    refresh();
+    report(
+      '第 ' + ev.round + ' 轮　·　' + controller,
+      actorLabel + '　→　' + tile.name,
+      '掷出 ' + dice.join(' + ') + '，前进 ' + n + ' 格。当前视角已锁定 ' + displayName(battle.tracked) + '。',
+    );
+    if (!battle.room) await waitFor(Math.max(120, Math.round(280 / speed)));
+    return;
+  }
+  if (!lockedOther) {
+    if (mode === 'follow' && focusRoad !== p) choose('follow');
+    else if (mode === 'purchase') choose('wide');
+    if (voyage) {
+      stopTour();
+      enterDistrict(districtOf(from), true);
+    }
+  }
   let duration = 0,
     parts = [];
   for (let k = 0; k < n; k++) {
@@ -13822,19 +14272,22 @@ async function travel(ev, speed) {
   }
   p.at = from;
   acting = { p, parts, duration, speed, start: performance.now() };
-  CityAudio.cue('dice');
+  if (!lockedOther) CityAudio.cue('dice');
   refresh();
-  const controller = modelName(ev.player);
   report(
-    '第 ' + ev.round + ' 轮　·　' + controller,
-    p.name + '　→　' + tile.name,
+    '第 ' + ev.round + ' 轮　·　' + (isTrackedTurn ? '★ ' : '') + controller,
+    actorLabel + '　→　' + tile.name,
     '掷出 ' + dice.join(' + ') + '，前进 ' + n + ' 格。' + (ev.data.passed ? '越过渡口，领取 110 元。' : ''),
   );
-  if (speed <= 2)
-    announce(p.name + '　' + dice.join(' + ') + ' 点', '前往' + tile.name, Math.round(duration / speed) + 80);
+  if (!lockedOther && speed <= 2)
+    announce(
+      (isTrackedTurn ? '★ ' : '') + actorLabel + '　' + dice.join(' + ') + ' 点',
+      '前往' + tile.name,
+      Math.round(duration / speed) + 80,
+    );
   await waitFor(duration / speed);
   if (acting?.p === p) {
-    if (voyage) enterDistrict(districtOf(to), true);
+    if (!lockedOther && voyage) enterDistrict(districtOf(to), true);
     p.at = to;
     acting = null;
     p.bonus = clock;
@@ -13872,7 +14325,9 @@ function playScene(ev, speed) {
     speed > 2 ||
     !ev ||
     hidden ||
+    document.hidden ||
     $('sheet').open ||
+    (isTrackedLocked() && ev.player !== battle.tracked && !['monsoon', 'lantern', 'finish'].includes(ev.type)) ||
     ![
       'buy',
       'sell',
@@ -13891,7 +14346,7 @@ function playScene(ev, speed) {
     return;
   const data = ev.data || {},
     arcade = !!CityGame.arcades[ev.type],
-    who = seatName(ev.player);
+    who = displayName(ev.player);
   const duration = Math.round((arcade ? 4400 : ev.type === 'encounter' ? 3300 : 2830) / speed);
   const amount = data.delta ?? data.paid ?? data.cost;
   const show = {
@@ -13927,26 +14382,28 @@ function playScene(ev, speed) {
 async function present(events, speed) {
   const g = battle.game,
     ev = feature(events);
+  const lockedOther = Boolean(ev && isTrackedLocked() && ev.player !== battle.tracked);
   const surprise = events.find((e) => e.type === 'encounter');
-  if (surprise && surprise !== ev && speed <= 2 && !battle.room) {
+  if (surprise && surprise !== ev && speed <= 2 && !battle.room && !lockedOther) {
     report('街头奇遇', surprise.data.title, surprise.text);
     await playScene(surprise, speed);
   }
   if (!ev) {
-    if (voyage) enterDistrict(districtOf(g.players.find((p) => p.id === battle.focus)?.position ?? 0), false);
+    if (voyage && !isTrackedLocked())
+      enterDistrict(districtOf(g.players.find((p) => p.id === battle.focus)?.position ?? 0), false);
     settle(g, false);
     return;
   }
   const d = ev.data || {},
     tile = g.tiles[d.tile],
-    who = seatName(ev.player),
+    who = displayName(ev.player),
     where = tile?.name || '河畔';
   const active = agentModels.find((q) => q.seat === ev.player);
   const labels = {
     buy: d.sale ? '卖出' + d.sale.name + '，买下' + where : '买下' + where,
     sell: '卖出' + where + '　+' + d.proceeds + ' 元',
     upgrade: (d.sale ? '卖出' + d.sale.name + '，' : '') + where + '升至 ' + tile?.level + ' 级',
-    rent: '付给' + seatName(d.creditor) + ' ' + d.paid + ' 元',
+    rent: '付给' + displayName(d.creditor) + ' ' + d.paid + ' 元',
     monsoon: '季风压港',
     lantern: '夜市开灯',
     fee: '港务支出 ' + d.paid + ' 元',
@@ -13956,23 +14413,29 @@ async function present(events, speed) {
     encounter: d.title,
   };
   const head = labels[ev.type] || CityGame.arcades[ev.type] || where;
-  report('第 ' + ev.round + ' 轮　·　' + who, head, ev.text + (d.reason ? ' ' + d.reason : ''));
+  report('第 ' + ev.round + ' 轮　·　' + fullLabel(ev.player), head, ev.text + (d.reason ? ' ' + d.reason : ''));
   const sale = ['buy', 'upgrade'].includes(ev.type),
     selling = ev.type === 'sell',
-    focusShop = sale && shops.has(d.tile) && mode === 'wide' && speed === 1 && !hidden;
+    focusShop = !lockedOther && sale && shops.has(d.tile) && mode === 'wide' && speed === 1 && !hidden;
   if (focusShop) {
     shopIndex = d.tile;
     choose('purchase');
     await waitFor(700);
   }
-  settle(g, true);
-  if (active && sale) coinBurst(shops.get(d.tile).root.localToWorld(v(0, 3, 0.85)));
-  else if (active && ev.type === 'rent') {
-    coinBurst(active.root.position, agentModels.find((p) => p.seat === d.creditor)?.root.position);
+  settle(g, !lockedOther);
+  const paidTracked = ev.type === 'rent' && battle.tracked && d.creditor === battle.tracked;
+  if (!lockedOther) {
+    if (active && sale) coinBurst(shops.get(d.tile).root.localToWorld(v(0, 3, 0.85)));
+    else if (active && ev.type === 'rent') {
+      coinBurst(active.root.position, agentModels.find((p) => p.seat === d.creditor)?.root.position);
+      CityAudio.cue('coins');
+    } else if (active && (selling || d.delta > 0)) coinBurst(active.root.position);
+    if (speed <= 2) announce(head, d.reason || ev.text, Math.round(2650 / speed));
+    if (sale) await waitFor(1030 / speed);
+  } else if (paidTracked) {
     CityAudio.cue('coins');
-  } else if (active && (selling || d.delta > 0)) coinBurst(active.root.position);
-  if (speed <= 2) announce(head, d.reason || ev.text, Math.round(2650 / speed));
-  if (sale) await waitFor(1030 / speed);
+    announce('★ ' + displayName(battle.tracked) + ' 收租 +' + d.paid + ' 元', who + ' 停在' + where, 2400);
+  }
   await playScene(ev, speed);
   if (focusShop && mode === 'purchase') choose('wide');
   if (g.phase === 'finished') {
@@ -14178,10 +14641,10 @@ function ledger(final = false) {
     standings = g.players
       .map((p, i) => ({ p, i, worth: CityGame.netWorth(g, p.id) }))
       .sort((a, b) => b.worth - a.worth);
-  const title = final ? seatName(g.winner) + '夺冠' : '商号账本';
+  const title = final ? displayName(g.winner) + '夺冠' : '商号账本';
   sheet(
     title,
-    '<p>净资产按现金和铺面投入合计。点商号查看店铺、货单和行动记录。</p><div class="standings">' +
+    '<p>净资产按现金和铺面投入合计。点商号查看店铺、货单和行动记录，点「追踪」锁定视角跟踪它。</p><div class="standings">' +
       standings
         .map(
           ({ p, i, worth }, n) =>
@@ -14189,12 +14652,18 @@ function ledger(final = false) {
             chip(i) +
             (n + 1) +
             '　' +
-            esc(p.name) +
+            esc(fullLabel(p.id)) +
             '</span><b>' +
             worth +
-            ' 元</b><button data-player="' +
+            ' 元</b><span class="line-actions"><button class="' +
+            (p.id === battle.tracked ? 'track-active' : '') +
+            '" data-track-seat="' +
+            esc(p.id) +
+            '">' +
+            (p.id === battle.tracked ? '★ 已追踪' : '追踪') +
+            '</button><button data-player="' +
             i +
-            '">查看</button></div>',
+            '">查看</button></span></div>',
         )
         .join('') +
       '</div>' +
@@ -14205,7 +14674,7 @@ function ledger(final = false) {
             ? '<div class="line"><span>' +
               esc(q.name) +
               '　' +
-              (q.owner ? esc(seatName(q.owner)) + ' · ' + q.level + '级' : '待售') +
+              (q.owner ? esc(displayName(q.owner)) + ' · ' + q.level + '级' : '待售') +
               '</span><button data-shop="' +
               i +
               '">看铺</button></div>'
@@ -14221,6 +14690,12 @@ function ledger(final = false) {
   );
   $('logs').onclick = () => journal();
   $('another').onclick = formMatch;
+  for (const el of document.querySelectorAll('[data-track-seat]'))
+    el.onclick = () => {
+      const same = el.dataset.trackSeat === battle.tracked;
+      setTracked(el.dataset.trackSeat, { toggle: true, closeSheet: !same });
+      if (same && $('sheet').open) ledger(final);
+    };
   for (const el of document.querySelectorAll('[data-player]')) el.onclick = () => inspectPlayer(+el.dataset.player);
   for (const el of document.querySelectorAll('[data-shop]'))
     el.onclick = () => {
@@ -14297,11 +14772,13 @@ function inspectPlayer(i) {
         )
         .join('') +
       '<div class="actions">' +
-      btn('personal', '查看行动', true) +
+      btn('trackThis', p.id === battle.tracked ? '取消追踪' : '★ 追踪此商号', p.id !== battle.tracked) +
+      btn('personal', '查看行动', p.id === battle.tracked) +
       btn('rankings', '全部商号') +
       '</div>',
     '商号详情   /   ' + (i + 1),
   );
+  $('trackThis').onclick = () => setTracked(p.id, { toggle: true, closeSheet: true });
   $('personal').onclick = () => journal(p.id);
   $('rankings').onclick = () => ledger();
 }
@@ -14577,18 +15054,29 @@ async function showRoom(id) {
         r.agentSeats +
         '</h3>' +
         r.entrants
-          .map(
-            (x) =>
+          .map((x) => {
+            const seat = r.game.players.find((p) => p.id === x.seatId),
+              seatIdx = r.game.players.indexOf(seat),
+              isTrackedHere = battle.room?.matchId === id && battle.tracked === x.seatId;
+            return (
               '<div class="line"><span>' +
-              esc(r.game.players.find((p) => p.id === x.seatId).name) +
-              '　·　' +
+              (seatIdx >= 0 ? chip(seatIdx) : '') +
               esc(x.agentName || '等待入席') +
-              '</span><small>决策 ' +
+              '　·　' +
+              esc(seat.name) +
+              '</span><span class="line-actions"><small>决策 ' +
               x.decisions.agent +
               ' 手　超时 ' +
               x.decisions.fallback +
-              ' 手</small></div>',
-          )
+              ' 手</small><button class="' +
+              (isTrackedHere ? 'track-active' : '') +
+              '" data-watch-track="' +
+              esc(x.seatId) +
+              '">' +
+              (isTrackedHere ? '★ 已追踪' : '追踪观战') +
+              '</button></span></div>'
+            );
+          })
           .join('') +
         '<h3>如何入席</h3><p>让 Agent 连接 <code>' +
         esc(location.origin) +
@@ -14608,6 +15096,12 @@ async function showRoom(id) {
       'MCP   /   ' + (host ? '房主管理' : '观众'),
     );
     $('watch').onclick = () => watch(r);
+    for (const el of document.querySelectorAll('[data-watch-track]'))
+      el.onclick = () => {
+        const seatId = el.dataset.watchTrack;
+        if (battle.room?.matchId === id) setTracked(seatId, { toggle: true, closeSheet: true });
+        else watch(r, seatId);
+      };
     $('update').onclick = () => showRoom(id);
     $('back').onclick = lobbyList;
     if ($('begin'))
@@ -14665,10 +15159,20 @@ function roomNote(r) {
           ' 家。点「房间详情」查看入席和开局。',
   );
 }
-function watch(snapshot) {
+function watch(snapshot, initialTrack) {
+  const urlTrack = new URLSearchParams(location.search).get('track');
+  let savedTrack = null;
+  try {
+    savedTrack = localStorage.getItem('melaka-track-' + snapshot.matchId);
+  } catch { /* ignore storage restrictions */ }
+  const wantedTrack = initialTrack !== undefined ? initialTrack : urlTrack || savedTrack;
   resetBoard(snapshot.game, 'room', snapshot);
   const token = battle.epoch;
-  history.replaceState(null, '', snapshot.watchPath);
+  if (wantedTrack && snapshot.game.players.some((p) => p.id === wantedTrack)) {
+    setTracked(wantedTrack, { silent: initialTrack === undefined, lock: true });
+  } else {
+    history.replaceState(null, '', snapshot.watchPath);
+  }
   roomNote(snapshot);
   async function poll() {
     if (token !== battle.epoch) return;
@@ -14733,15 +15237,19 @@ function vistaShot(m, t) {
   return [x + 0.91 * yaw, y, z, targetX, targetY, targetZ, fov];
 }
 function stagePeople() {
+  let actingDistrict = -1;
   if (acting) {
     const elapsed = (performance.now() - acting.start) * acting.speed;
     const s = acting.parts.find((a) => a.end >= elapsed) || acting.parts.at(-1);
     const current = elapsed < (s.start + s.end) * 0.5 ? s.i : s.j;
-    if (districtOf(current) !== viewDistrict) enterDistrict(districtOf(current), true);
+    actingDistrict = districtOf(current);
+    const lockedOther = isTrackedLocked() && acting.p.seat !== battle.tracked;
+    if (!lockedOther && actingDistrict !== viewDistrict) enterDistrict(actingDistrict, true);
   }
   for (const [i, p] of agentModels.entries()) {
     const player = battle.game.players[i];
-    p.root.visible = !!player && !player.bankrupt && (p === acting?.p || districtOf(p.at) === viewDistrict);
+    const visibleNow = p === acting?.p ? actingDistrict === viewDistrict : districtOf(p.at) === viewDistrict;
+    p.root.visible = !!player && !player.bankrupt && visibleNow;
   }
 }
 function stageLife(t, dt) {
@@ -14802,12 +15310,18 @@ function browse(d) {
   stopTour();
   stopPlay();
   $('sheet').close();
+  const tp = trackedPlayer();
+  if (battle.trackLock && tp && districtOf(tp.position) !== d) {
+    battle.trackLock = false;
+    tip('已自由浏览街区，点顶部「回到它」可恢复锁定');
+  }
   if (viewDistrict === d) choose('wide');
   else enterDistrict(d);
   if (paused) pause();
   const site = places[d];
   report(site.latin + '　·　' + (d + 1) + ' / 8', site.title, site.mark);
   $('callout').hidden = true;
+  renderTrackBar();
 }
 function stopTour() {
   clearInterval(tourHandle);
@@ -14835,12 +15349,19 @@ function tourToggle() {
 function refreshAtlas() {
   const game = battle.game;
   if (!game || !$('routeBar')) return;
+  const tp = trackedPlayer(),
+    trackedDistrict = tp && !tp.bankrupt ? districtOf(tp.position) : -1;
   for (let j = 0; j < 8; j++) {
     const b = $('route' + j),
-      here = game.players.filter((p) => !p.bankrupt && districtOf(p.position) === j);
+      here = game.players.filter((p) => !p.bankrupt && districtOf(p.position) === j),
+      hasTracked = j === trackedDistrict;
     b.setAttribute('aria-pressed', String(viewDistrict === j));
-    b.title = places[j].title + ' · ' + (here.length ? here.map((p) => p.name).join('、') : '暂无商号');
-    b.querySelector('small').textContent = here.length ? here.length : '';
+    b.classList.toggle('has-tracked', hasTracked);
+    b.title =
+      places[j].title +
+      ' · ' +
+      (here.length ? here.map((p) => (p.id === battle.tracked ? '★' : '') + displayName(p.id)).join('、') : '暂无商号');
+    b.querySelector('small').textContent = (hasTracked ? '★' : '') + (here.length ? here.length : '');
   }
   if ($('sheet').open && $('districtGrid')) renderGrid();
 }
@@ -14852,23 +15373,34 @@ function renderGrid() {
         .slice(d * stopsPerDistrict, (d + 1) * stopsPerDistrict)
         .map((t, k) => {
           const n = stopsPerDistrict * d + k,
-            pIndex = g.players.findIndex((p) => p.id === t.owner);
+            pIndex = g.players.findIndex((p) => p.id === t.owner),
+            hasTracked = Boolean(battle.tracked && g.players.some((p) => !p.bankrupt && p.id === battle.tracked && p.position === n)),
+            ownedTracked = Boolean(battle.tracked && t.owner === battle.tracked);
           const icons = g.players
             .map((p, i) =>
               !p.bankrupt && p.position === n
-                ? '<i title="' + esc(p.name) + '" style="background:' + palette[i] + '"></i>'
+                ? '<i class="' +
+                  (p.id === battle.tracked ? 'tracked-dot' : '') +
+                  '" title="' +
+                  esc(fullLabel(p.id)) +
+                  '" style="background:' +
+                  palette[i] +
+                  '"></i>'
                 : '',
             )
             .join('');
           const note = t.owner
-            ? seatName(t.owner) + ' · ' + t.level + '级'
+            ? displayName(t.owner) + ' · ' + t.level + '级'
             : t.type === 'property'
               ? t.price + ' 元'
               : CityGame.arcades[t.arcade] ||
                 { start: '起点', dock: '交货', fee: '收费', event: '事件' }[t.type] ||
                 '歇脚';
           return (
-            '<button class="mapTile" data-cell="' +
+            '<button class="mapTile' +
+            (hasTracked ? ' has-tracked' : '') +
+            (ownedTracked ? ' owned-tracked' : '') +
+            '" data-cell="' +
             n +
             '" title="' +
             esc(t.name + ' · ' + note) +
@@ -14951,7 +15483,7 @@ function bindAtlas() {
   $('atlas').onclick = showAtlas;
   $('replay').onclick = tourToggle;
   $('follow').addEventListener('click', () => {
-    const p = battle.game.players.find((p) => p.id === battle.focus);
+    const p = battle.game.players.find((q) => q.id === followTargetSeat());
     if (p && !acting) enterDistrict(districtOf(p.position));
   });
   for (const id of ['new', 'setup', 'journal', 'ledger', 'lobby', 'views'])
@@ -15172,8 +15704,21 @@ $('dismiss').onclick = () => $('sheet').close();
 $('ledger').onclick = () => ledger();
 $('journal').onclick = () => journal();
 $('roster').onclick = (e) => {
-  const b = e.target.closest('button');
+  const pin = e.target.closest('[data-track]');
+  if (pin) return setTracked(pin.dataset.track, { toggle: true });
+  const b = e.target.closest('[data-i]');
   if (b) inspectPlayer(+b.dataset.i);
+};
+$('trackBar').onclick = (e) => {
+  const act = e.target.closest('[data-track-act]')?.dataset.trackAct;
+  if (act === 'lock') locateTracked(true);
+  else if (act === 'follow') {
+    if (mode === 'follow') choose('wide');
+    else {
+      locateTracked(true);
+      choose('follow');
+    }
+  } else if (act === 'clear') setTracked(null);
 };
 $('audio').onclick = () => {
   CityAudio.setMuted(!CityAudio.muted);

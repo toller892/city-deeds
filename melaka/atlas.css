@@ -27,6 +27,18 @@
   color: #241d12;
   background: linear-gradient(#ffe3ac, #e9ac59);
 }
+#routeBar button.has-tracked {
+  box-shadow: inset 0 0 0 1.5px #ffe299, 0 0 10px #f2be5c44;
+  color: #fff2cf;
+}
+#routeBar button[aria-pressed='true'].has-tracked {
+  color: #241d12;
+  box-shadow: inset 0 0 0 1.5px #fff5d6, 0 0 12px #ffda8266;
+}
+#routeBar button.has-tracked small:not(:empty) {
+  background: #d99126;
+  color: #241407;
+}
 #routeBar small:not(:empty) {
   font: 700 11px Georgia;
   background: #b54626;
@@ -113,6 +125,19 @@
   height: 8px;
   border-radius: 50%;
   border: 1px solid #ffe3b2;
+}
+.mapTile i.tracked-dot {
+  width: 11px;
+  height: 11px;
+  border: 2px solid #fff7d6;
+  box-shadow: 0 0 0 2px #f2b749, 0 0 8px #ffd97d;
+}
+#sheetMain .regionRow button.owned-tracked {
+  background: linear-gradient(135deg, #4b391a9c, #243326d9);
+  border-color: #f3c8707a;
+}
+#sheetMain .regionRow button.has-tracked {
+  box-shadow: inset 0 0 0 1.5px #ffe399, 0 0 10px #f3be5952;
 }
 .voyage #callout {
   top: 12vh;

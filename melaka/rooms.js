@@ -199,18 +199,29 @@ async function showRoom(id) {
         r.agentSeats +
         '</h3>' +
         r.entrants
-          .map(
-            (x) =>
+          .map((x) => {
+            const seat = r.game.players.find((p) => p.id === x.seatId),
+              seatIdx = r.game.players.indexOf(seat),
+              isTrackedHere = battle.room?.matchId === id && battle.tracked === x.seatId;
+            return (
               '<div class="line"><span>' +
-              esc(r.game.players.find((p) => p.id === x.seatId).name) +
-              '　·　' +
+              (seatIdx >= 0 ? chip(seatIdx) : '') +
               esc(x.agentName || '等待入席') +
-              '</span><small>决策 ' +
+              '　·　' +
+              esc(seat.name) +
+              '</span><span class="line-actions"><small>决策 ' +
               x.decisions.agent +
               ' 手　超时 ' +
               x.decisions.fallback +
-              ' 手</small></div>',
-          )
+              ' 手</small><button class="' +
+              (isTrackedHere ? 'track-active' : '') +
+              '" data-watch-track="' +
+              esc(x.seatId) +
+              '">' +
+              (isTrackedHere ? '★ 已追踪' : '追踪观战') +
+              '</button></span></div>'
+            );
+          })
           .join('') +
         '<h3>如何入席</h3><p>让 Agent 连接 <code>' +
         esc(location.origin) +
@@ -230,6 +241,12 @@ async function showRoom(id) {
       'MCP   /   ' + (host ? '房主管理' : '观众'),
     );
     $('watch').onclick = () => watch(r);
+    for (const el of document.querySelectorAll('[data-watch-track]'))
+      el.onclick = () => {
+        const seatId = el.dataset.watchTrack;
+        if (battle.room?.matchId === id) setTracked(seatId, { toggle: true, closeSheet: true });
+        else watch(r, seatId);
+      };
     $('update').onclick = () => showRoom(id);
     $('back').onclick = lobbyList;
     if ($('begin'))
@@ -287,10 +304,20 @@ function roomNote(r) {
           ' 家。点「房间详情」查看入席和开局。',
   );
 }
-function watch(snapshot) {
+function watch(snapshot, initialTrack) {
+  const urlTrack = new URLSearchParams(location.search).get('track');
+  let savedTrack = null;
+  try {
+    savedTrack = localStorage.getItem('melaka-track-' + snapshot.matchId);
+  } catch { /* ignore storage restrictions */ }
+  const wantedTrack = initialTrack !== undefined ? initialTrack : urlTrack || savedTrack;
   resetBoard(snapshot.game, 'room', snapshot);
   const token = battle.epoch;
-  history.replaceState(null, '', snapshot.watchPath);
+  if (wantedTrack && snapshot.game.players.some((p) => p.id === wantedTrack)) {
+    setTracked(wantedTrack, { silent: initialTrack === undefined, lock: true });
+  } else {
+    history.replaceState(null, '', snapshot.watchPath);
+  }
   roomNote(snapshot);
   async function poll() {
     if (token !== battle.epoch) return;

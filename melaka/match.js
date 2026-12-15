@@ -4,6 +4,8 @@ const battle = {
   kind: 'auto',
   speed: 1,
   focus: 'human',
+  tracked: null,
+  trackLock: false,
   running: false,
   pending: false,
   busy: false,
@@ -12,12 +14,127 @@ const battle = {
 };
 const waitFor = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => '&#' + ch.charCodeAt(0) + ';');
-const seatName = (id) => battle.game.players.find((p) => p.id === id)?.name || '商会';
+const seatName = (id) => battle.game?.players.find((p) => p.id === id)?.name || '商会';
+const externalEntrant = (id) => battle.room?.entrants.find((p) => p.seatId === id) || null;
+const externalName = (id) => externalEntrant(id)?.agentName || '';
+const displayName = (id) => externalName(id) || seatName(id);
+const fullLabel = (id) => {
+  const agent = externalName(id),
+    house = seatName(id);
+  return agent && agent !== house ? agent + ' · ' + house : house;
+};
 const modelName = (id) =>
-  battle.room?.entrants.find((p) => p.seatId === id)?.agentName ||
+  externalName(id) ||
   (id === 'human' ? { manual: '你', replay: 'Codex 回放' }[battle.kind] || '规则人机' : '规则人机');
+const trackedPlayer = () => (battle.tracked ? battle.game?.players.find((p) => p.id === battle.tracked) || null : null);
+const isTrackedLocked = () => Boolean(battle.trackLock && trackedPlayer() && !trackedPlayer().bankrupt);
+const followTargetSeat = () => (trackedPlayer() && !trackedPlayer().bankrupt ? battle.tracked : battle.focus);
 const chip = (i) => '<i class="chip" style="background:' + palette[i] + '"></i>';
 let skipScene, runTimer, headlineTimer;
+function syncTrackUrl() {
+  if (!battle.room || location.protocol === 'file:') return;
+  const url = new URL(battle.room.watchPath, location.origin);
+  if (battle.tracked) url.searchParams.set('track', battle.tracked);
+  history.replaceState(null, '', url.pathname + url.search);
+}
+function saveTrackPref(id) {
+  if (!battle.room) return;
+  const key = 'melaka-track-' + battle.room.matchId;
+  try {
+    if (id) localStorage.setItem(key, id);
+    else localStorage.removeItem(key);
+  } catch { /* ignore storage restrictions */ }
+}
+function locateTracked(lock = true) {
+  const p = trackedPlayer();
+  if (!p) return;
+  if (lock) battle.trackLock = true;
+  if (voyage) {
+    stopTour();
+    enterDistrict(districtOf(p.position), true);
+  }
+  if (mode === 'follow') focusRoad = agentModels.find((m) => m.seat === p.id) || focusRoad;
+  if (battle.room) roomNote(battle.room);
+  else {
+    const tile = battle.game.tiles[p.position],
+      place = voyage ? places[districtOf(p.position)].title : '马六甲河畔';
+    report('★ 正在追踪 · ' + place, fullLabel(p.id), '当前停在' + tile.name + '，现金 ' + p.cash + ' 元。');
+  }
+  pausedDirty = true;
+  refresh();
+}
+function setTracked(id, { toggle = false, closeSheet = false, silent = false, lock = true } = {}) {
+  if (!id || (toggle && battle.tracked === id)) {
+    const had = Boolean(battle.tracked);
+    battle.tracked = null;
+    battle.trackLock = false;
+    saveTrackPref(null);
+    syncTrackUrl();
+    if (typeof refreshTrackVisuals === 'function') refreshTrackVisuals();
+    if (mode === 'follow') focusRoad = agentModels.find((m) => m.seat === battle.focus) || agentModels[0];
+    pausedDirty = true;
+    refresh();
+    if (had && !silent) tip('已取消追踪，恢复全局观战');
+    return;
+  }
+  const p = battle.game?.players.find((x) => x.id === id);
+  if (!p) return;
+  battle.tracked = p.id;
+  battle.trackLock = Boolean(lock);
+  saveTrackPref(p.id);
+  syncTrackUrl();
+  if (typeof refreshTrackVisuals === 'function') refreshTrackVisuals();
+  if (closeSheet && $('sheet').open) $('sheet').close();
+  if (voyage) {
+    stopTour();
+    enterDistrict(districtOf(p.position), !silent);
+  }
+  if (mode === 'follow') focusRoad = agentModels.find((m) => m.seat === p.id) || focusRoad;
+  pausedDirty = true;
+  refresh();
+  if (!silent) tip('已追踪 ' + displayName(p.id) + (battle.trackLock ? ' · 视角已锁定' : ''));
+}
+function renderTrackBar() {
+  const bar = $('trackBar');
+  if (!bar) return;
+  const p = trackedPlayer();
+  document.body.classList.toggle('has-track', !!p);
+  if (!p) {
+    bar.hidden = true;
+    bar.innerHTML = '';
+    return;
+  }
+  const g = battle.game,
+    i = g.players.indexOf(p),
+    tile = g.tiles[p.position],
+    district = voyage ? places[districtOf(p.position)].name + ' · ' : '',
+    waiting = battle.room?.waiting?.seatId === p.id,
+    worth = CityGame.netWorth(g, p.id);
+  bar.hidden = false;
+  bar.innerHTML =
+    '<div class="track-info">' +
+    chip(i) +
+    '<span class="track-name">' +
+    esc(fullLabel(p.id)) +
+    '</span>' +
+    (waiting ? '<span class="track-turn">思考中</span>' : '') +
+    '<span class="track-meta">' +
+    esc(district + tile.name) +
+    ' · ' +
+    (p.bankrupt ? '已退市' : '现金 ' + p.cash + ' / 净值 ' + worth) +
+    '</span></div>' +
+    '<button type="button" class="track-btn" data-track-act="lock" aria-pressed="' +
+    String(battle.trackLock) +
+    '" title="' +
+    (battle.trackLock ? '当前已锁定视角，点击定位到所在街区' : '点击回到目标所在街区并锁定视角') +
+    '">' +
+    (battle.trackLock ? '已锁定' : '回到它') +
+    '</button>' +
+    '<button type="button" class="track-btn" data-track-act="follow" aria-pressed="' +
+    String(mode === 'follow') +
+    '" title="近景跟拍此商号">跟拍</button>' +
+    '<button type="button" class="track-btn track-close" data-track-act="clear" title="取消追踪" aria-label="取消追踪">×</button>';
+}
 function report(label, title, detail) {
   $('context').textContent = label;
   $('newsline').textContent = title;
@@ -42,27 +159,54 @@ function refresh() {
   $('weather').textContent = { rain: '季风暴雨', clear: '晴朗', lantern: '夜市灯会' }[g.weather.kind];
   if (voyage) refreshAtlas();
   $('roster').innerHTML = g.players
-    .map(
-      (p, i) =>
-        '<button data-i="' +
-        i +
-        '" class="rank ' +
-        (p.id === battle.focus ? 'active' : '') +
-        '" title="' +
-        esc(modelName(p.id)) +
+    .map((p, i) => {
+      const entrant = externalEntrant(p.id),
+        agent = entrant?.agentName || '',
+        tracked = p.id === battle.tracked,
+        active = p.id === battle.focus;
+      const badge = entrant
+        ? '<em class="agent-tag' + (agent ? '' : ' open') + '">' + (agent ? 'AI' : '席') + '</em>'
+        : '';
+      const tipText =
+        fullLabel(p.id) +
         ' · ' +
-        esc(g.tiles[p.position].name) +
+        (agent ? '外部 Agent' : entrant ? '等待 Agent 入席' : modelName(p.id)) +
+        ' · ' +
+        g.tiles[p.position].name;
+      return (
+        '<div class="rank-row' +
+        (active ? ' active' : '') +
+        (tracked ? ' tracked' : '') +
+        '"><button type="button" data-i="' +
+        i +
+        '" class="rank" title="' +
+        esc(tipText) +
         '">' +
         chip(i) +
+        badge +
         '<span>' +
-        esc(p.name) +
+        esc(agent || p.name) +
         '</span><b>' +
         (p.bankrupt ? '退市' : p.cash) +
-        '</b></button>',
-    )
+        '</b></button><button type="button" class="track-pin" data-track="' +
+        esc(p.id) +
+        '" aria-pressed="' +
+        String(tracked) +
+        '" title="' +
+        (tracked ? '取消追踪' : '追踪 ' + esc(agent || p.name)) +
+        '" aria-label="' +
+        (tracked ? '取消追踪 ' : '追踪 ') +
+        esc(agent || p.name) +
+        '">' +
+        (tracked ? '★' : '☆') +
+        '</button></div>'
+      );
+    })
     .join('');
-  const active = $('roster').querySelector('.active');
-  if (active && g.players.length > 5) $('roster').scrollTop = active.offsetTop - $('roster').offsetTop - 62;
+  const active = $('roster').querySelector('.rank-row.active');
+  if (battle.tracked) $('roster').scrollTop = 0;
+  else if (active && g.players.length > 5) $('roster').scrollTop = active.offsetTop - $('roster').offsetTop - 62;
+  renderTrackBar();
   $('ledger').innerHTML = '商号账本 <span>现金 · 元 ›</span>';
   $('speed').textContent = battle.speed + '×';
   $('speed').disabled = live;
@@ -91,7 +235,7 @@ function refresh() {
 function settle(game, celebrate) {
   syncPeople(game);
   syncShops(game, celebrate);
-  if (mode === 'follow') focusRoad = agentModels.find((p) => p.seat === battle.focus) || agentModels[0];
+  if (mode === 'follow') focusRoad = agentModels.find((p) => p.seat === followTargetSeat()) || agentModels[0];
   CityAudio.setWeather(game.weather.kind);
   pausedDirty = true;
   refresh();
@@ -110,6 +254,8 @@ function resetBoard(g, kind, room = null) {
     kind,
     room,
     focus: g.current || g.winner,
+    tracked: null,
+    trackLock: false,
     running: false,
     busy: false,
     pending: false,
@@ -143,16 +289,33 @@ function newMatch(kind = 'auto', players = 3, seedValue = 842) {
 async function travel(ev, speed) {
   const p = agentModels.find((q) => q.seat === ev.player);
   if (!p) return;
+  const lockedOther = isTrackedLocked() && ev.player !== battle.tracked;
+  const isTrackedTurn = Boolean(battle.tracked && ev.player === battle.tracked);
   battle.focus = ev.player;
-  if (mode === 'follow' && focusRoad !== p) choose('follow');
-  else if (mode === 'purchase') choose('wide');
   const { from, to, dice } = ev.data;
-  if (voyage) {
-    stopTour();
-    enterDistrict(districtOf(from), true);
-  }
   const n = dice[0] + dice[1],
     tile = battle.game.tiles[to];
+  const controller = modelName(ev.player),
+    actorLabel = displayName(ev.player);
+  if (lockedOther && voyage && districtOf(from) !== viewDistrict && districtOf(to) !== viewDistrict) {
+    p.at = to;
+    refresh();
+    report(
+      '第 ' + ev.round + ' 轮　·　' + controller,
+      actorLabel + '　→　' + tile.name,
+      '掷出 ' + dice.join(' + ') + '，前进 ' + n + ' 格。当前视角已锁定 ' + displayName(battle.tracked) + '。',
+    );
+    if (!battle.room) await waitFor(Math.max(120, Math.round(280 / speed)));
+    return;
+  }
+  if (!lockedOther) {
+    if (mode === 'follow' && focusRoad !== p) choose('follow');
+    else if (mode === 'purchase') choose('wide');
+    if (voyage) {
+      stopTour();
+      enterDistrict(districtOf(from), true);
+    }
+  }
   let duration = 0,
     parts = [];
   for (let k = 0; k < n; k++) {
@@ -164,19 +327,22 @@ async function travel(ev, speed) {
   }
   p.at = from;
   acting = { p, parts, duration, speed, start: performance.now() };
-  CityAudio.cue('dice');
+  if (!lockedOther) CityAudio.cue('dice');
   refresh();
-  const controller = modelName(ev.player);
   report(
-    '第 ' + ev.round + ' 轮　·　' + controller,
-    p.name + '　→　' + tile.name,
+    '第 ' + ev.round + ' 轮　·　' + (isTrackedTurn ? '★ ' : '') + controller,
+    actorLabel + '　→　' + tile.name,
     '掷出 ' + dice.join(' + ') + '，前进 ' + n + ' 格。' + (ev.data.passed ? '越过渡口，领取 110 元。' : ''),
   );
-  if (speed <= 2)
-    announce(p.name + '　' + dice.join(' + ') + ' 点', '前往' + tile.name, Math.round(duration / speed) + 80);
+  if (!lockedOther && speed <= 2)
+    announce(
+      (isTrackedTurn ? '★ ' : '') + actorLabel + '　' + dice.join(' + ') + ' 点',
+      '前往' + tile.name,
+      Math.round(duration / speed) + 80,
+    );
   await waitFor(duration / speed);
   if (acting?.p === p) {
-    if (voyage) enterDistrict(districtOf(to), true);
+    if (!lockedOther && voyage) enterDistrict(districtOf(to), true);
     p.at = to;
     acting = null;
     p.bonus = clock;
@@ -214,7 +380,9 @@ function playScene(ev, speed) {
     speed > 2 ||
     !ev ||
     hidden ||
+    document.hidden ||
     $('sheet').open ||
+    (isTrackedLocked() && ev.player !== battle.tracked && !['monsoon', 'lantern', 'finish'].includes(ev.type)) ||
     ![
       'buy',
       'sell',
@@ -233,7 +401,7 @@ function playScene(ev, speed) {
     return;
   const data = ev.data || {},
     arcade = !!CityGame.arcades[ev.type],
-    who = seatName(ev.player);
+    who = displayName(ev.player);
   const duration = Math.round((arcade ? 4400 : ev.type === 'encounter' ? 3300 : 2830) / speed);
   const amount = data.delta ?? data.paid ?? data.cost;
   const show = {
@@ -269,26 +437,28 @@ function playScene(ev, speed) {
 async function present(events, speed) {
   const g = battle.game,
     ev = feature(events);
+  const lockedOther = Boolean(ev && isTrackedLocked() && ev.player !== battle.tracked);
   const surprise = events.find((e) => e.type === 'encounter');
-  if (surprise && surprise !== ev && speed <= 2 && !battle.room) {
+  if (surprise && surprise !== ev && speed <= 2 && !battle.room && !lockedOther) {
     report('街头奇遇', surprise.data.title, surprise.text);
     await playScene(surprise, speed);
   }
   if (!ev) {
-    if (voyage) enterDistrict(districtOf(g.players.find((p) => p.id === battle.focus)?.position ?? 0), false);
+    if (voyage && !isTrackedLocked())
+      enterDistrict(districtOf(g.players.find((p) => p.id === battle.focus)?.position ?? 0), false);
     settle(g, false);
     return;
   }
   const d = ev.data || {},
     tile = g.tiles[d.tile],
-    who = seatName(ev.player),
+    who = displayName(ev.player),
     where = tile?.name || '河畔';
   const active = agentModels.find((q) => q.seat === ev.player);
   const labels = {
     buy: d.sale ? '卖出' + d.sale.name + '，买下' + where : '买下' + where,
     sell: '卖出' + where + '　+' + d.proceeds + ' 元',
     upgrade: (d.sale ? '卖出' + d.sale.name + '，' : '') + where + '升至 ' + tile?.level + ' 级',
-    rent: '付给' + seatName(d.creditor) + ' ' + d.paid + ' 元',
+    rent: '付给' + displayName(d.creditor) + ' ' + d.paid + ' 元',
     monsoon: '季风压港',
     lantern: '夜市开灯',
     fee: '港务支出 ' + d.paid + ' 元',
@@ -298,23 +468,29 @@ async function present(events, speed) {
     encounter: d.title,
   };
   const head = labels[ev.type] || CityGame.arcades[ev.type] || where;
-  report('第 ' + ev.round + ' 轮　·　' + who, head, ev.text + (d.reason ? ' ' + d.reason : ''));
+  report('第 ' + ev.round + ' 轮　·　' + fullLabel(ev.player), head, ev.text + (d.reason ? ' ' + d.reason : ''));
   const sale = ['buy', 'upgrade'].includes(ev.type),
     selling = ev.type === 'sell',
-    focusShop = sale && shops.has(d.tile) && mode === 'wide' && speed === 1 && !hidden;
+    focusShop = !lockedOther && sale && shops.has(d.tile) && mode === 'wide' && speed === 1 && !hidden;
   if (focusShop) {
     shopIndex = d.tile;
     choose('purchase');
     await waitFor(700);
   }
-  settle(g, true);
-  if (active && sale) coinBurst(shops.get(d.tile).root.localToWorld(v(0, 3, 0.85)));
-  else if (active && ev.type === 'rent') {
-    coinBurst(active.root.position, agentModels.find((p) => p.seat === d.creditor)?.root.position);
+  settle(g, !lockedOther);
+  const paidTracked = ev.type === 'rent' && battle.tracked && d.creditor === battle.tracked;
+  if (!lockedOther) {
+    if (active && sale) coinBurst(shops.get(d.tile).root.localToWorld(v(0, 3, 0.85)));
+    else if (active && ev.type === 'rent') {
+      coinBurst(active.root.position, agentModels.find((p) => p.seat === d.creditor)?.root.position);
+      CityAudio.cue('coins');
+    } else if (active && (selling || d.delta > 0)) coinBurst(active.root.position);
+    if (speed <= 2) announce(head, d.reason || ev.text, Math.round(2650 / speed));
+    if (sale) await waitFor(1030 / speed);
+  } else if (paidTracked) {
     CityAudio.cue('coins');
-  } else if (active && (selling || d.delta > 0)) coinBurst(active.root.position);
-  if (speed <= 2) announce(head, d.reason || ev.text, Math.round(2650 / speed));
-  if (sale) await waitFor(1030 / speed);
+    announce('★ ' + displayName(battle.tracked) + ' 收租 +' + d.paid + ' 元', who + ' 停在' + where, 2400);
+  }
   await playScene(ev, speed);
   if (focusShop && mode === 'purchase') choose('wide');
   if (g.phase === 'finished') {
@@ -520,10 +696,10 @@ function ledger(final = false) {
     standings = g.players
       .map((p, i) => ({ p, i, worth: CityGame.netWorth(g, p.id) }))
       .sort((a, b) => b.worth - a.worth);
-  const title = final ? seatName(g.winner) + '夺冠' : '商号账本';
+  const title = final ? displayName(g.winner) + '夺冠' : '商号账本';
   sheet(
     title,
-    '<p>净资产按现金和铺面投入合计。点商号查看店铺、货单和行动记录。</p><div class="standings">' +
+    '<p>净资产按现金和铺面投入合计。点商号查看店铺、货单和行动记录，点「追踪」锁定视角跟踪它。</p><div class="standings">' +
       standings
         .map(
           ({ p, i, worth }, n) =>
@@ -531,12 +707,18 @@ function ledger(final = false) {
             chip(i) +
             (n + 1) +
             '　' +
-            esc(p.name) +
+            esc(fullLabel(p.id)) +
             '</span><b>' +
             worth +
-            ' 元</b><button data-player="' +
+            ' 元</b><span class="line-actions"><button class="' +
+            (p.id === battle.tracked ? 'track-active' : '') +
+            '" data-track-seat="' +
+            esc(p.id) +
+            '">' +
+            (p.id === battle.tracked ? '★ 已追踪' : '追踪') +
+            '</button><button data-player="' +
             i +
-            '">查看</button></div>',
+            '">查看</button></span></div>',
         )
         .join('') +
       '</div>' +
@@ -547,7 +729,7 @@ function ledger(final = false) {
             ? '<div class="line"><span>' +
               esc(q.name) +
               '　' +
-              (q.owner ? esc(seatName(q.owner)) + ' · ' + q.level + '级' : '待售') +
+              (q.owner ? esc(displayName(q.owner)) + ' · ' + q.level + '级' : '待售') +
               '</span><button data-shop="' +
               i +
               '">看铺</button></div>'
@@ -563,6 +745,12 @@ function ledger(final = false) {
   );
   $('logs').onclick = () => journal();
   $('another').onclick = formMatch;
+  for (const el of document.querySelectorAll('[data-track-seat]'))
+    el.onclick = () => {
+      const same = el.dataset.trackSeat === battle.tracked;
+      setTracked(el.dataset.trackSeat, { toggle: true, closeSheet: !same });
+      if (same && $('sheet').open) ledger(final);
+    };
   for (const el of document.querySelectorAll('[data-player]')) el.onclick = () => inspectPlayer(+el.dataset.player);
   for (const el of document.querySelectorAll('[data-shop]'))
     el.onclick = () => {
@@ -639,11 +827,13 @@ function inspectPlayer(i) {
         )
         .join('') +
       '<div class="actions">' +
-      btn('personal', '查看行动', true) +
+      btn('trackThis', p.id === battle.tracked ? '取消追踪' : '★ 追踪此商号', p.id !== battle.tracked) +
+      btn('personal', '查看行动', p.id === battle.tracked) +
       btn('rankings', '全部商号') +
       '</div>',
     '商号详情   /   ' + (i + 1),
   );
+  $('trackThis').onclick = () => setTracked(p.id, { toggle: true, closeSheet: true });
   $('personal').onclick = () => journal(p.id);
   $('rankings').onclick = () => ledger();
 }

@@ -42,8 +42,21 @@ $('dismiss').onclick = () => $('sheet').close();
 $('ledger').onclick = () => ledger();
 $('journal').onclick = () => journal();
 $('roster').onclick = (e) => {
-  const b = e.target.closest('button');
+  const pin = e.target.closest('[data-track]');
+  if (pin) return setTracked(pin.dataset.track, { toggle: true });
+  const b = e.target.closest('[data-i]');
   if (b) inspectPlayer(+b.dataset.i);
+};
+$('trackBar').onclick = (e) => {
+  const act = e.target.closest('[data-track-act]')?.dataset.trackAct;
+  if (act === 'lock') locateTracked(true);
+  else if (act === 'follow') {
+    if (mode === 'follow') choose('wide');
+    else {
+      locateTracked(true);
+      choose('follow');
+    }
+  } else if (act === 'clear') setTracked(null);
 };
 $('audio').onclick = () => {
   CityAudio.setMuted(!CityAudio.muted);

@@ -31,15 +31,19 @@ function vistaShot(m, t) {
   return [x + 0.91 * yaw, y, z, targetX, targetY, targetZ, fov];
 }
 function stagePeople() {
+  let actingDistrict = -1;
   if (acting) {
     const elapsed = (performance.now() - acting.start) * acting.speed;
     const s = acting.parts.find((a) => a.end >= elapsed) || acting.parts.at(-1);
     const current = elapsed < (s.start + s.end) * 0.5 ? s.i : s.j;
-    if (districtOf(current) !== viewDistrict) enterDistrict(districtOf(current), true);
+    actingDistrict = districtOf(current);
+    const lockedOther = isTrackedLocked() && acting.p.seat !== battle.tracked;
+    if (!lockedOther && actingDistrict !== viewDistrict) enterDistrict(actingDistrict, true);
   }
   for (const [i, p] of agentModels.entries()) {
     const player = battle.game.players[i];
-    p.root.visible = !!player && !player.bankrupt && (p === acting?.p || districtOf(p.at) === viewDistrict);
+    const visibleNow = p === acting?.p ? actingDistrict === viewDistrict : districtOf(p.at) === viewDistrict;
+    p.root.visible = !!player && !player.bankrupt && visibleNow;
   }
 }
 function stageLife(t, dt) {
@@ -100,12 +104,18 @@ function browse(d) {
   stopTour();
   stopPlay();
   $('sheet').close();
+  const tp = trackedPlayer();
+  if (battle.trackLock && tp && districtOf(tp.position) !== d) {
+    battle.trackLock = false;
+    tip('已自由浏览街区，点顶部「回到它」可恢复锁定');
+  }
   if (viewDistrict === d) choose('wide');
   else enterDistrict(d);
   if (paused) pause();
   const site = places[d];
   report(site.latin + '　·　' + (d + 1) + ' / 8', site.title, site.mark);
   $('callout').hidden = true;
+  renderTrackBar();
 }
 function stopTour() {
   clearInterval(tourHandle);
@@ -133,12 +143,19 @@ function tourToggle() {
 function refreshAtlas() {
   const game = battle.game;
   if (!game || !$('routeBar')) return;
+  const tp = trackedPlayer(),
+    trackedDistrict = tp && !tp.bankrupt ? districtOf(tp.position) : -1;
   for (let j = 0; j < 8; j++) {
     const b = $('route' + j),
-      here = game.players.filter((p) => !p.bankrupt && districtOf(p.position) === j);
+      here = game.players.filter((p) => !p.bankrupt && districtOf(p.position) === j),
+      hasTracked = j === trackedDistrict;
     b.setAttribute('aria-pressed', String(viewDistrict === j));
-    b.title = places[j].title + ' · ' + (here.length ? here.map((p) => p.name).join('、') : '暂无商号');
-    b.querySelector('small').textContent = here.length ? here.length : '';
+    b.classList.toggle('has-tracked', hasTracked);
+    b.title =
+      places[j].title +
+      ' · ' +
+      (here.length ? here.map((p) => (p.id === battle.tracked ? '★' : '') + displayName(p.id)).join('、') : '暂无商号');
+    b.querySelector('small').textContent = (hasTracked ? '★' : '') + (here.length ? here.length : '');
   }
   if ($('sheet').open && $('districtGrid')) renderGrid();
 }
@@ -150,23 +167,34 @@ function renderGrid() {
         .slice(d * stopsPerDistrict, (d + 1) * stopsPerDistrict)
         .map((t, k) => {
           const n = stopsPerDistrict * d + k,
-            pIndex = g.players.findIndex((p) => p.id === t.owner);
+            pIndex = g.players.findIndex((p) => p.id === t.owner),
+            hasTracked = Boolean(battle.tracked && g.players.some((p) => !p.bankrupt && p.id === battle.tracked && p.position === n)),
+            ownedTracked = Boolean(battle.tracked && t.owner === battle.tracked);
           const icons = g.players
             .map((p, i) =>
               !p.bankrupt && p.position === n
-                ? '<i title="' + esc(p.name) + '" style="background:' + palette[i] + '"></i>'
+                ? '<i class="' +
+                  (p.id === battle.tracked ? 'tracked-dot' : '') +
+                  '" title="' +
+                  esc(fullLabel(p.id)) +
+                  '" style="background:' +
+                  palette[i] +
+                  '"></i>'
                 : '',
             )
             .join('');
           const note = t.owner
-            ? seatName(t.owner) + ' · ' + t.level + '级'
+            ? displayName(t.owner) + ' · ' + t.level + '级'
             : t.type === 'property'
               ? t.price + ' 元'
               : CityGame.arcades[t.arcade] ||
                 { start: '起点', dock: '交货', fee: '收费', event: '事件' }[t.type] ||
                 '歇脚';
           return (
-            '<button class="mapTile" data-cell="' +
+            '<button class="mapTile' +
+            (hasTracked ? ' has-tracked' : '') +
+            (ownedTracked ? ' owned-tracked' : '') +
+            '" data-cell="' +
             n +
             '" title="' +
             esc(t.name + ' · ' + note) +
@@ -249,7 +277,7 @@ function bindAtlas() {
   $('atlas').onclick = showAtlas;
   $('replay').onclick = tourToggle;
   $('follow').addEventListener('click', () => {
-    const p = battle.game.players.find((p) => p.id === battle.focus);
+    const p = battle.game.players.find((q) => q.id === followTargetSeat());
     if (p && !acting) enterDistrict(districtOf(p.position));
   });
   for (const id of ['new', 'setup', 'journal', 'ledger', 'lobby', 'views'])
