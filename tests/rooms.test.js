@@ -423,3 +423,94 @@ test("headerless MCP clients auto-receive hostKey/seatKey, ignore gateway Bearer
   assert.equal(inviteDenied.isError, true);
   assert.equal(inviteDenied.structuredContent.code, "seat_key_required");
 });
+
+test("open rooms support custom maxRounds, flexible lobby seat updates, partial start, and incremental spectator snapshots", async t => {
+  const atlasGame = require("../melaka/atlas-map.js").game;
+  const rooms = createRooms({ gameApi: atlasGame });
+  const server = createServer({ rooms, indexPath: path.join(__dirname, "..", "melaka", "atlas.html") });
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  async function mcpCall(name, args) {
+    const response = await fetch(base + "/mcp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+    });
+    assert.equal(response.status, 200);
+    return (await response.json()).result;
+  }
+
+  // Default maxRounds on 80-tile atlas is 24
+  const created = (await mcpCall("create_match", {
+    roomName: "灵活席位测试", hostName: "Windy", players: 8, agentSeats: 4, seed: 842,
+  })).structuredContent;
+  assert.equal(created.maxRounds, 24);
+  assert.equal(created.players, 8);
+  assert.equal(created.agentSeats, 4);
+
+  // Join 2 agents before adjusting seats and rounds
+  const a1 = (await mcpCall("join_match", { matchId: created.matchId, agentName: "AgentOne" })).structuredContent;
+  const a2 = (await mcpCall("join_match", { matchId: created.matchId, agentName: "AgentTwo" })).structuredContent;
+
+  // Cannot reduce agentSeats below joined count (2)
+  const badShrink = await mcpCall("update_match", { matchId: created.matchId, hostKey: created.hostKey, agentSeats: 1 });
+  assert.equal(badShrink.isError, true);
+  assert.equal(badShrink.structuredContent.code, "seats_occupied");
+
+  // Expand total players to 10, adjust agentSeats to 5, and set maxRounds to 28 while preserving joined agents
+  const updated = (await mcpCall("update_match", {
+    matchId: created.matchId, hostKey: created.hostKey, players: 10, agentSeats: 5, maxRounds: 28, turnTimeoutSec: 45,
+  })).structuredContent;
+  assert.equal(updated.players, 10);
+  assert.equal(updated.agentSeats, 5);
+  assert.equal(updated.joinedAgentSeats, 2);
+  assert.equal(updated.maxRounds, 28);
+  assert.equal(updated.turnTimeoutSec, 45);
+  assert.deepEqual(updated.entrants.filter(e => e.joined).map(e => e.agentName), ["AgentOne", "AgentTwo"]);
+
+  // Normal start still rejects when 3 agent seats are empty
+  const needFill = await mcpCall("start_match", { matchId: created.matchId, hostKey: created.hostKey });
+  assert.equal(needFill.isError, true);
+  assert.equal(needFill.structuredContent.code, "waiting_for_entrants");
+
+  // Partial start with fillEmptyWithBots=true converts empty seats to local bots and starts cleanly
+  const started = (await mcpCall("start_match", {
+    matchId: created.matchId, hostKey: created.hostKey, fillEmptyWithBots: true,
+  })).structuredContent;
+  assert.equal(started.status, "running");
+  assert.equal(started.agentSeats, 2);
+  assert.equal(started.joinedAgentSeats, 2);
+  assert.equal(started.players, 10);
+
+  // Full snapshot vs incremental ?since= snapshot (with gzip)
+  const fullRes = await fetch(base + `/api/rooms/${created.matchId}`, { headers: { "Accept-Encoding": "gzip" } });
+  assert.equal(fullRes.status, 200);
+  const full = await fullRes.json();
+  assert.equal(full.eventOffset, 0);
+  assert.equal(full.totalEvents, full.game.events.length);
+  assert.equal(full.game.maxRounds, 28);
+
+  const beforeLen = full.game.events.length;
+  // Advance until the first external seat reaches a decision (skipping any non-decision landing if seed rolls onto one)
+  for (let i = 0; i < 10 && !rooms.publicState(created.matchId).waiting; i++) rooms.tick();
+  const deltaRes = await fetch(base + `/api/rooms/${created.matchId}?since=${beforeLen}`);
+  assert.equal(deltaRes.status, 200);
+  const delta = await deltaRes.json();
+  assert.equal(delta.eventOffset, beforeLen);
+  assert.ok(delta.game.events.length > 0);
+  assert.equal(delta.eventOffset + delta.game.events.length, delta.totalEvents);
+  assert.ok([a1.seatId, a2.seatId].includes(delta.waiting?.seatId));
+
+  // Verify AgentOne and AgentTwo still hold valid credentials after update_match + partial start
+  const activeKey = delta.waiting.seatId === a1.seatId ? a1.seatKey : a2.seatKey;
+  const idleKey = delta.waiting.seatId === a1.seatId ? a2.seatKey : a1.seatKey;
+  const turn1 = (await mcpCall("get_turn", { matchId: created.matchId, seatKey: activeKey, waitMs: 0 })).structuredContent;
+  assert.equal(turn1.status, "decision");
+  const turn2 = (await mcpCall("get_turn", { matchId: created.matchId, seatKey: idleKey, waitMs: 0 })).structuredContent;
+  assert.equal(turn2.status, "waiting");
+
+  await mcpCall("close_match", { matchId: created.matchId, hostKey: created.hostKey });
+});

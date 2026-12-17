@@ -98,8 +98,10 @@ window.addEventListener('keydown', (e) => {
 if (voyage) installAtlas();
 audioButton();
 $('motion').title = '暂停环境动画';
-const requestedRoom = roomService ? new URLSearchParams(location.search).get('room') : null;
-newMatch();
+const initialParams = roomService ? new URLSearchParams(location.search) : null;
+const requestedRoom = initialParams?.get('room')?.trim() || null;
+const requestedTrack = initialParams?.get('track')?.trim() || null;
+newMatch('auto', 3, 842, { preserveUrl: Boolean(requestedRoom) });
 resize();
 renderer.shadowMap.needsUpdate = true;
 themeValue(0);
@@ -110,7 +112,7 @@ requestAnimationFrame((t) => {
   last = t;
   requestAnimationFrame(loop);
 });
-if (requestedRoom) getSnapshot(requestedRoom).then(watch).catch(roomError);
+if (requestedRoom) openWatchLink(requestedRoom, requestedTrack);
 $('atlas').onclick = () => {
   stopPlay();
   const target = localWeb

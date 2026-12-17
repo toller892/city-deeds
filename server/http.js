@@ -17,13 +17,22 @@ const createInput = z.strictObject({
   seed: z.number().int().min(0).max(999999999).nullable().optional(),
   players: z.number().int().min(2).max(20),
   agentSeats: z.number().int().min(1).max(20),
+  maxRounds: z.number().int().min(8).max(40).optional(),
   turnTimeoutSec: z.number().int().min(5).max(180).optional(),
 });
 const hostInput = z.strictObject({ hostToken: z.string().min(1).max(128) });
 
-function send(res, status, payload, headers = {}) {
-  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", ...headers });
-  res.end(JSON.stringify(payload));
+function send(res, status, payload, headers = {}, req = null) {
+  const raw = Buffer.from(JSON.stringify(payload));
+  const useGzip = raw.length >= 2048 && req && /(?:^|,)\s*gzip\s*(?:,|$)/i.test(req.headers["accept-encoding"] || "");
+  const body = useGzip ? gzipSync(raw, { level: 5 }) : raw;
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Content-Length": body.length,
+    ...(useGzip ? { "Content-Encoding": "gzip", "Vary": "Accept-Encoding" } : {}),
+    ...headers,
+  });
+  res.end(body);
 }
 
 function readJson(req) {
@@ -150,7 +159,12 @@ function createServer({ rooms, publicOrigin, trustPublishProxy = false, indexPat
         return send(res, 201, rooms.createMatch(input));
       }
       const roomPath = /^\/api\/rooms\/([A-Za-z0-9_-]{12})(?:\/(start|close))?$/.exec(pathname);
-      if (roomPath && !roomPath[2] && req.method === "GET") return send(res, 200, rooms.publicState(roomPath[1]));
+      if (roomPath && !roomPath[2] && req.method === "GET") {
+        const query = (req.url || "").includes("?") ? new URLSearchParams(req.url.slice(req.url.indexOf("?") + 1)) : null;
+        const sinceRaw = query?.get("since");
+        const sinceEvent = sinceRaw != null && /^\d+$/.test(sinceRaw) ? Number(sinceRaw) : undefined;
+        return send(res, 200, rooms.publicState(roomPath[1], { sinceEvent }), {}, req);
+      }
       if (roomPath?.[2] && req.method === "POST") {
         const { hostToken } = validateInput(hostInput, await readJson(req));
         const room = roomPath[2] === "close"

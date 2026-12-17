@@ -10,12 +10,14 @@ const battle = {
   pending: false,
   busy: false,
   room: null,
+  replayData: null,
   epoch: 0,
 };
 const waitFor = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => '&#' + ch.charCodeAt(0) + ';');
 const seatName = (id) => battle.game?.players.find((p) => p.id === id)?.name || '商会';
-const externalEntrant = (id) => battle.room?.entrants.find((p) => p.seatId === id) || null;
+const externalEntrant = (id) =>
+  (battle.room?.entrants || battle.replayData?.entrants || []).find((p) => p.seatId === id) || null;
 const externalName = (id) => externalEntrant(id)?.agentName || '';
 const displayName = (id) => externalName(id) || seatName(id);
 const fullLabel = (id) => {
@@ -151,10 +153,15 @@ function refresh() {
   if (voyage) clearShopTip();
   const g = battle.game,
     live = !!battle.room,
+    replaying = battle.kind === 'room-replay',
     final = g.phase === 'finished';
-  $('setup').textContent = { auto: '规则人机', manual: '亲自经营', replay: 'Codex 回放', room: '联机观战' }[
-    battle.kind
-  ];
+  $('setup').textContent = {
+    auto: '规则人机',
+    manual: '亲自经营',
+    replay: 'Codex 回放',
+    'room-replay': '对局回放',
+    room: '联机观战',
+  }[battle.kind];
   $('round').innerHTML = '第 <b>' + g.round + '</b> / ' + g.maxRounds + ' 轮';
   $('weather').textContent = { rain: '季风暴雨', clear: '晴朗', lantern: '夜市灯会' }[g.weather.kind];
   if (voyage) refreshAtlas();
@@ -218,17 +225,23 @@ function refresh() {
     'play',
     battle.running ? 'motion' : 'play',
     live
-      ? '房间详情'
+      ? final
+        ? '回放 / 详情'
+        : '房间详情'
       : final
         ? '查看结算'
         : battle.running
-          ? '暂停对局'
+          ? replaying
+            ? '暂停回放'
+            : '暂停对局'
           : battle.busy
             ? '自动连走'
             : g.turn
-              ? '继续对局'
-              : battle.kind === 'replay'
-                ? '播放实战'
+              ? replaying
+                ? '继续回放'
+                : '继续对局'
+              : battle.kind === 'replay' || replaying
+                ? '播放回放'
                 : '开始对局',
   );
 }
@@ -240,7 +253,7 @@ function settle(game, celebrate) {
   pausedDirty = true;
   refresh();
 }
-function resetBoard(g, kind, room = null) {
+function resetBoard(g, kind, room = null, { preserveUrl = false, replayData = null } = {}) {
   clearTimeout(runTimer);
   clearTimeout(headlineTimer);
   skipScene?.();
@@ -253,6 +266,7 @@ function resetBoard(g, kind, room = null) {
     game: g,
     kind,
     room,
+    replayData,
     focus: g.current || g.winner,
     tracked: null,
     trackLock: false,
@@ -260,7 +274,8 @@ function resetBoard(g, kind, room = null) {
     busy: false,
     pending: false,
   });
-  if (!room && location.protocol !== 'file:' && location.search) history.replaceState(null, '', location.pathname);
+  if (!room && !preserveUrl && location.protocol !== 'file:' && location.search)
+    history.replaceState(null, '', location.pathname);
   if (paused) pause();
   if (hidden) hide();
   if (mode !== 'wide') choose('wide');
@@ -269,22 +284,72 @@ function resetBoard(g, kind, room = null) {
   settle(g, false);
   report(
     voyage ? '南洋八景　·　80 格环线' : '街区试玩　·　22 格环线',
-    kind === 'replay' ? 'Codex 的 16 轮实战' : kind === 'manual' ? '你经营南风船行' : '从海峡渡口出发',
-    kind === 'replay'
-      ? '按原局重放 11 次 MCP 决策。点战报看原始理由。'
-      : kind === 'manual'
-        ? '骰子自动掷，遇到买铺、扩建或彩蛋由你决定。'
-        : '点「开始对局」看商号自动经营，或点「单步」一手一手看。',
+    kind === 'room-replay'
+      ? (replayData?.roomName || '联机对局') + ' · 全程回放'
+      : kind === 'replay'
+        ? 'Codex 的 16 轮实战'
+        : kind === 'manual'
+          ? '你经营南风船行'
+          : '从海峡渡口出发',
+    kind === 'room-replay'
+      ? '按原局种子与真实 Agent 决策逐手重播。可调 1×–8× 倍速、单步、或点 ☆ 锁定追踪。'
+      : kind === 'replay'
+        ? '按原局重放 11 次 MCP 决策。点战报看原始理由。'
+        : kind === 'manual'
+          ? '骰子自动掷，遇到买铺、扩建或彩蛋由你决定。'
+          : '点「开始对局」看商号自动经营，或点「单步」一手一手看。',
   );
 }
-function newMatch(kind = 'auto', players = 3, seedValue = 842) {
+function newMatch(kind = 'auto', players = 3, seedValue = 842, options = {}) {
   if (battle.busy) return tip('这手结束后就能开新局');
   if (voyage && kind === 'replay') return tourToggle();
   if (kind === 'replay') {
     seedValue = codexRun.seed;
     players = codexRun.players;
   }
-  resetBoard(CityGame.create(seedValue, players), kind);
+  const rounds = options.maxRounds ?? (voyage ? 24 : undefined);
+  resetBoard(CityGame.create(seedValue, players, rounds ? { maxRounds: rounds } : {}), kind, null, options);
+}
+function extractReplayActions(events) {
+  const actions = new Map();
+  for (const e of events || []) {
+    if (!e.decisionId || !e.data?.source) continue;
+    const action = e.data.action || (['buy', 'upgrade', 'sell', 'pass'].includes(e.type) ? e.type : null);
+    if (!action) continue;
+    actions.set(e.decisionId, {
+      action,
+      sellTile: e.data.sellTile ?? e.data.sale?.tile ?? (e.type === 'sell' ? e.data.tile : undefined),
+      source: e.data.source,
+      model: e.data.model || null,
+      reason: e.data.reason || '',
+    });
+  }
+  return actions;
+}
+function startRoomReplay(snapshot, { autoPlay = true } = {}) {
+  const g = snapshot?.game;
+  if (!g || g.seed == null) return tip('仅已结束的房间包含完整种子，可支持全程回放');
+  if (battle.busy) {
+    stopPlay();
+    return tip('等本手结束后再开始回放');
+  }
+  const actions = extractReplayActions(g.events);
+  const replayData = {
+    matchId: snapshot.matchId,
+    roomName: snapshot.roomName,
+    entrants: snapshot.entrants || [],
+    actions,
+    standings: g.events.findLast((e) => e.type === 'finish')?.data?.standings || null,
+    snapshot,
+  };
+  const prevTracked = battle.tracked;
+  const fresh = CityGame.create(g.seed, g.players.length, { maxRounds: g.maxRounds });
+  setSpeed(Math.max(2, battle.speed));
+  resetBoard(fresh, 'room-replay', null, { preserveUrl: true, replayData });
+  if (prevTracked && fresh.players.some((p) => p.id === prevTracked)) {
+    setTracked(prevTracked, { silent: true, lock: true });
+  }
+  if (autoPlay) togglePlay();
 }
 async function travel(ev, speed) {
   const p = agentModels.find((q) => q.seat === ev.player);
@@ -562,6 +627,11 @@ function personalChoice(offer) {
 async function decide(g) {
   const o = g.pending,
     idx = g.players.findIndex((p) => p.id === o.player);
+  if (battle.kind === 'room-replay') {
+    const rec = battle.replayData?.actions?.get(o.id);
+    if (rec) return rec;
+    return { ...CityGame.localDecision(g, ['steady', 'expand', 'cash'][idx % 3]), source: 'local' };
+  }
   if (!idx && battle.kind === 'manual') return personalChoice(o);
   if (!idx && battle.kind === 'replay') {
     const record = codexRun.actions.find((a) => a.id === o.id);
@@ -637,7 +707,7 @@ function formMatch() {
     (voyage
       ? '<p>八个街区共 80 格、54 间商铺。买铺和扩建都可跳过。普通回合落地结算后，可按总投入的八折卖一间自有店铺，也能卖旧买新。小游戏回合只玩挑战。无力还债时仍会按五折强制清算。</p>'
       : '<p>这条独立环线共 22 格、9 间商铺。点「原版全图」可另开 64 格原版，两边进度独立。</p>') +
-      '<p>每家带 550 元出发，走满 16 轮比净资产。路过渡口领 110 元，落在空铺可以买下，别人经过并停在店前就付租金。回到自家店最多扩建两次。</p>' +
+      '<p>每家带 550 元出发，走满设定轮数后比净资产。路过渡口领 110 元，落在空铺可以买下，别人经过并停在店前就付租金。回到自家店最多扩建两次。</p>' +
       '<div class="field"><label>商号数量<select id="seats">' +
       Array.from(
         { length: 19 },
@@ -645,6 +715,9 @@ function formMatch() {
       ).join('') +
       '</select></label>' +
       '<label>由谁来经营<select id="pilot"><option value="auto">规则人机自动对局</option><option value="manual">我来经营南风船行</option></select></label>' +
+      '<label>总轮数（8–40）<input class="input" id="localRounds" type="number" min="8" max="40" value="' +
+      (voyage ? 24 : 16) +
+      '"></label>' +
       '<label>开局编号<input class="input" id="mapSeed" type="number" min="0" max="999999999" value="842"></label><label>演出速度<select id="pace">' +
       [1, 2, 4, 8]
         .map(
@@ -675,9 +748,9 @@ function formMatch() {
   );
   $('shuffle').onclick = () => ($('mapSeed').value = Math.floor(Math.random() * 1e9));
   $('go').onclick = () => {
-    if (!$('mapSeed').value || !$('mapSeed').reportValidity()) return;
+    if (!$('mapSeed').value || !$('mapSeed').reportValidity() || !$('localRounds').reportValidity()) return;
     setSpeed(+$('pace').value);
-    newMatch($('pilot').value, +$('seats').value, +$('mapSeed').value);
+    newMatch($('pilot').value, +$('seats').value, +$('mapSeed').value, { maxRounds: +$('localRounds').value });
     togglePlay();
   };
   $('historyRun').onclick = voyage ? showAtlas : startRecording;
@@ -738,11 +811,18 @@ function ledger(final = false) {
         .join('') +
       '</div>' +
       '<div class="actions">' +
-      btn('logs', '查看战报', true) +
+      (battle.room?.status === 'finished' && battle.room?.game?.seed != null
+        ? btn('replayRoom', '▶ 全程回放此局', true)
+        : battle.kind === 'room-replay' && battle.replayData?.snapshot
+          ? btn('replayRoom', '↺ 重新回放此局', true)
+          : '') +
+      btn('logs', '查看战报', !(battle.room?.status === 'finished' || battle.kind === 'room-replay')) +
       btn('another', '开新局') +
       '</div>',
-    (final ? '最终排名' : '净资产排行') + '   /   第 ' + g.round + ' 轮',
+    (final ? '最终排名' : '净资产排行') + '   /   第 ' + g.round + ' / ' + g.maxRounds + ' 轮',
   );
+  if ($('replayRoom'))
+    $('replayRoom').onclick = () => startRoomReplay(battle.room || battle.replayData?.snapshot, { autoPlay: true });
   $('logs').onclick = () => journal();
   $('another').onclick = formMatch;
   for (const el of document.querySelectorAll('[data-track-seat]'))
@@ -847,7 +927,11 @@ function journal(id = null, onlyAI = false) {
       ? e.data.model || '外部 Agent'
       : { local: '规则人机', manual: '手动', fallback: '超时代走' }[e.data?.source] || '';
   const header =
-    (battle.kind === 'replay' ? 'Codex 通过本地 MCP 完成的对局回放。' : '') +
+    (battle.kind === 'replay'
+      ? 'Codex 通过本地 MCP 完成的对局回放。'
+      : battle.kind === 'room-replay'
+        ? (battle.replayData?.roomName || '联机对局') + ' 的全程回放。'
+        : '') +
     '外部 Agent 已决策 ' +
     ai +
     ' 手，超时代走 ' +
@@ -891,6 +975,7 @@ function journal(id = null, onlyAI = false) {
       edition: voyage ? 'atlas' : 'melaka',
       mode: battle.kind,
       seed: g.seed,
+      maxRounds: g.maxRounds,
       players: g.players,
       turn: g.turn,
       events: g.events,

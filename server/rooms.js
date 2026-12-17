@@ -112,7 +112,7 @@ function createRooms({ gameApi: CityGame = defaultGame, dataFile, turnTimeoutMs 
     return room.seats.find(seat => (seat.clientHash ?? seat.inviteHash) === digest);
   }
 
-  function createRoom({ seed, players, agentSeats, roomName, hostName, turnTimeoutSec } = {}, hostHash, joinPolicy) {
+  function createRoom({ seed, players, agentSeats, roomName, hostName, turnTimeoutSec, maxRounds } = {}, hostHash, joinPolicy) {
     if (!Number.isInteger(players) || players < CityGame.rules.minPlayers || players > CityGame.rules.maxPlayers ||
         !Number.isInteger(agentSeats) || agentSeats < 1 || agentSeats > players) {
       throw new GameError(400, "invalid_seats", "房间须有 2–20 个席位，至少邀请 1 名外部 Agent。");
@@ -123,12 +123,19 @@ function createRooms({ gameApi: CityGame = defaultGame, dataFile, turnTimeoutMs 
     if (turnTimeoutSec != null && (!Number.isInteger(turnTimeoutSec) || turnTimeoutSec < 5 || turnTimeoutSec > 180)) {
       throw new GameError(400, "invalid_timeout", "单手思考时限须为 5–180 秒的整数。");
     }
+    const minRounds = CityGame.rules.minRounds ?? 8;
+    const maxRoundsLimit = CityGame.rules.maxRoundsLimit ?? 40;
+    const defaultRounds = CityGame.rules.tiles >= 80 ? 24 : CityGame.rules.maxRounds;
+    const targetRounds = maxRounds ?? defaultRounds;
+    if (!Number.isInteger(targetRounds) || targetRounds < minRounds || targetRounds > maxRoundsLimit) {
+      throw new GameError(400, "invalid_rounds", `轮数须为 ${minRounds}–${maxRoundsLimit} 的整数。`);
+    }
     if (Object.values(rooms).filter(room => room.status !== "closed").length >= maxRooms) {
       throw new GameError(503, "room_capacity", "此实例已达到房间上限。");
     }
     let matchId;
     do { matchId = randomBytes(9).toString("base64url"); } while (Object.hasOwn(rooms, matchId));
-    const game = CityGame.create(seed ?? randomInt(1000000000), players);
+    const game = CityGame.create(seed ?? randomInt(1000000000), players, { maxRounds: targetRounds });
     const seats = game.players.slice(0, agentSeats).map(player => ({ seatId: player.id, agentName: null }));
     return {
       matchId, status: "lobby", game, waiting: null, revision: 0, hostHash, joinPolicy, seats, receipts: {},
@@ -187,6 +194,7 @@ function createRooms({ gameApi: CityGame = defaultGame, dataFile, turnTimeoutMs 
     const joinedAgentSeats = entrants.filter(entry => entry.joined).length;
     return {
       matchId, status, joinPolicy, entrants, joinedAgentSeats,
+      maxRounds: room.game.maxRounds,
       turnTimeoutSec: Math.max(1, Math.round(roomTimeoutMs(room) / 1000)),
       roomName: room.roomName ?? `瓜拉湾 ${matchId.slice(-4)}`,
       hostName: room.hostName ?? null,
@@ -209,37 +217,118 @@ function createRooms({ gameApi: CityGame = defaultGame, dataFile, turnTimeoutMs 
     };
   }
 
-  function publicState(matchId) {
+  function publicState(matchId, { sinceEvent } = {}) {
     const room = find(matchId);
     const { game, waiting, revision } = room;
-    const { rng: _rng, ...snapshot } = game;
+    const { rng: _rng, events, ...snapshot } = game;
+    const totalEvents = events.length;
+    const offset = Number.isInteger(sinceEvent) && sinceEvent > 0 ? Math.min(sinceEvent, totalEvents) : 0;
+    const exposedEvents = offset > 0 ? events.slice(offset) : events;
     return {
       ...summarizeRoom(room), revision,
       waiting: waiting && { seatId: waiting.seatId, decisionId: waiting.decisionId, deadlineAt: waiting.deadlineAt },
-      game: { ...snapshot, seed: game.phase === "finished" ? game.seed : null },
+      eventOffset: offset,
+      totalEvents,
+      game: { ...snapshot, events: exposedEvents, seed: game.phase === "finished" ? game.seed : null },
     };
   }
 
-  function startOpenMatch({ matchId } = {}, key) {
+  function updateOpenMatch({ matchId, players, agentSeats, maxRounds, turnTimeoutSec } = {}, key) {
+    const current = find(matchId);
+    if (current.joinPolicy !== "open") {
+      throw new GameError(409, "browser_host_required", "邀请房不支持动态调整席位。");
+    }
+    if (credentialHash(key) !== current.hostHash) {
+      throw new GameError(403, "host_forbidden", "只有房主可以调整房间设置。");
+    }
+    if (current.status !== "lobby") {
+      throw new GameError(409, "match_started", "只有开赛前的候场房间可以调整席位或轮数。");
+    }
+    const joined = current.seats.filter(seat => Boolean(seat.agentName));
+    const nextPlayers = players ?? current.game.players.length;
+    const nextAgentSeats = agentSeats ?? current.seats.length;
+    const nextRounds = maxRounds ?? current.game.maxRounds;
+    const nextTimeoutMs = turnTimeoutSec != null ? turnTimeoutSec * 1000 : roomTimeoutMs(current);
+    const minRounds = CityGame.rules.minRounds ?? 8;
+    const maxRoundsLimit = CityGame.rules.maxRoundsLimit ?? 40;
+    if (!Number.isInteger(nextPlayers) || nextPlayers < CityGame.rules.minPlayers || nextPlayers > CityGame.rules.maxPlayers) {
+      throw new GameError(400, "invalid_seats", "商号总数须为 2–20 的整数。");
+    }
+    if (!Number.isInteger(nextAgentSeats) || nextAgentSeats < 1 || nextAgentSeats > nextPlayers) {
+      throw new GameError(400, "invalid_seats", "外部 Agent 席位须在 1 到商号总数之间。");
+    }
+    if (nextAgentSeats < joined.length) {
+      throw new GameError(409, "seats_occupied", `已有 ${joined.length} 名 Agent 入座，外部席位不能少于已入座人数。`);
+    }
+    if (!Number.isInteger(nextRounds) || nextRounds < minRounds || nextRounds > maxRoundsLimit) {
+      throw new GameError(400, "invalid_rounds", `轮数须为 ${minRounds}–${maxRoundsLimit} 的整数。`);
+    }
+    if (turnTimeoutSec != null && (!Number.isInteger(turnTimeoutSec) || turnTimeoutSec < 5 || turnTimeoutSec > 180)) {
+      throw new GameError(400, "invalid_timeout", "单手思考时限须为 5–180 秒的整数。");
+    }
+    const room = structuredClone(current);
+    const needsRebuild = nextPlayers !== current.game.players.length || nextRounds !== current.game.maxRounds;
+    if (needsRebuild) {
+      const freshGame = CityGame.create(current.game.seed, nextPlayers, { maxRounds: nextRounds });
+      for (const entry of joined) {
+        const seatId = entry.seatId;
+        if (!freshGame.players.some(p => p.id === seatId)) {
+          throw new GameError(409, "seats_occupied", "当前已有后排席位入座，无法缩减至该商号总数。");
+        }
+        event({ game: freshGame }, "agent_joined", seatId, `${entry.agentName} 已入座。`, { agentName: entry.agentName });
+      }
+      room.game = freshGame;
+    }
+    const byId = new Map(current.seats.map(seat => [seat.seatId, seat]));
+    const nextSeats = [];
+    for (const player of room.game.players) {
+      const existing = byId.get(player.id);
+      if (existing?.agentName) nextSeats.push({ ...existing });
+    }
+    for (const player of room.game.players) {
+      if (nextSeats.length >= nextAgentSeats) break;
+      if (!nextSeats.some(s => s.seatId === player.id)) {
+        nextSeats.push({ seatId: player.id, agentName: null });
+      }
+    }
+    const order = new Map(room.game.players.map((p, idx) => [p.id, idx]));
+    nextSeats.sort((a, b) => order.get(a.seatId) - order.get(b.seatId));
+    room.seats = nextSeats;
+    room.turnTimeoutMs = nextTimeoutMs;
+    save(room);
+    return summarizeRoom(room);
+  }
+
+  function startOpenMatch({ matchId, fillEmptyWithBots = false } = {}, key) {
     const room = find(matchId);
     if (room.joinPolicy !== "open") {
       throw new GameError(409, "browser_host_required", "邀请房由建房网页的房主开局。");
     }
-    startMatch(matchId, key);
+    startMatch(matchId, key, { fillEmptyWithBots });
     return matchSummary({ matchId });
   }
 
-  function startMatch(matchId, hostToken) {
+  function startMatch(matchId, hostToken, { fillEmptyWithBots = false } = {}) {
     const current = find(matchId);
     if (credentialHash(hostToken) !== current.hostHash) {
       throw new GameError(403, "host_forbidden", "只有房主可以开局。");
     }
     if (current.status === "closed") throw new GameError(409, "match_closed", "房间已经关闭。");
     if (current.status !== "lobby") return publicState(matchId);
-    if (current.seats.some(seat => !seat.agentName)) {
-      throw new GameError(409, "waiting_for_entrants", "请等受邀的 Agent 全部入座。");
+    const joinedSeats = current.seats.filter(seat => Boolean(seat.agentName));
+    const hasEmpty = joinedSeats.length < current.seats.length;
+    if (hasEmpty) {
+      if (!fillEmptyWithBots || current.joinPolicy !== "open") {
+        throw new GameError(409, "waiting_for_entrants", "请等受邀的 Agent 全部入座。");
+      }
+      if (joinedSeats.length < 1) {
+        throw new GameError(409, "waiting_for_entrants", "至少需要 1 名外部 Agent 入座后才能开局。");
+      }
     }
     const room = structuredClone(current);
+    if (hasEmpty && fillEmptyWithBots) {
+      room.seats = room.seats.filter(seat => Boolean(seat.agentName));
+    }
     room.status = "running";
     event(room, "match_started", null, "联网竞赛开局。");
     save(room);
@@ -491,7 +580,7 @@ function createRooms({ gameApi: CityGame = defaultGame, dataFile, turnTimeoutMs 
   }
 
   return {
-    createMatch, publicState, startMatch, closeMatch, createOpenMatch, startOpenMatch, closeOpenMatch,
+    createMatch, publicState, startMatch, closeMatch, createOpenMatch, updateOpenMatch, startOpenMatch, closeOpenMatch,
     listMatches, matchSummary, joinMatch, getTurn, waitForTurn, submitAction, tick, close,
   };
 }

@@ -11,7 +11,9 @@
   const averageStep = 7;
   const orderSlack = 2;
   const dockRestock = 70;
-  const maxRounds = 16;
+  const minRounds = 8;
+  const maxRounds = world.defaultMaxRounds ?? 16;
+  const maxRoundsLimit = 40;
   const minPlayers = 2;
   const defaultPlayers = 12;
   const maxPlayers = world.participants.length;
@@ -85,9 +87,13 @@
       { order: { ...player.order, needs: { ...player.order.needs } }, docks: docks.slice() });
   }
 
-  function create(seed = 1, playerCount = defaultPlayers) {
+  function create(seed = 1, playerCount = defaultPlayers, options = {}) {
     if (!Number.isInteger(playerCount) || playerCount < minPlayers || playerCount > maxPlayers) {
       throw new RangeError(`席位数须为 ${minPlayers} 至 ${maxPlayers} 的整数。`);
+    }
+    const rounds = options?.maxRounds ?? maxRounds;
+    if (!Number.isInteger(rounds) || rounds < minRounds || rounds > maxRoundsLimit) {
+      throw new RangeError(`轮数须为 ${minRounds} 至 ${maxRoundsLimit} 的整数。`);
     }
     // Store the generator cursor with the board so a JSON snapshot can resume exactly.
     let rng = 2166136261;
@@ -103,7 +109,7 @@
       };
     });
     const state = {
-      seed, rng: rng >>> 0, round: 1, maxRounds, turn: 0, current: players[0].id,
+      seed, rng: rng >>> 0, round: 1, maxRounds: rounds, turn: 0, current: players[0].id,
       phase: 'roll', pending: null, winner: null, dice: null, events: [], tiles, players,
       weather: { kind: 'clear', until: 0 }, orderSerial: 0,
     };
@@ -742,7 +748,8 @@
   }
 
   const rules = {
-    encounterPct, openingCash, circuitIncome, maintenanceFee, cargoCap, orderWindow, dockRestock, maxRounds,
+    encounterPct, openingCash, circuitIncome, maintenanceFee, cargoCap, orderWindow, dockRestock,
+    maxRounds, minRounds, maxRoundsLimit,
     minPlayers, defaultPlayers, maxPlayers, nightMarket, docks: docks.slice(),
     tiles: world.tiles.length, districts: world.districts.length,
     ...(world.market ? { salePct: world.market.salePct } : {}),

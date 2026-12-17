@@ -68,6 +68,39 @@ function handleRoom(fn) {
     }
   };
 }
+async function copyClip(text, okMsg) {
+  try {
+    await navigator.clipboard.writeText(text);
+    tip(okMsg);
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand('copy');
+      tip(okMsg);
+    } catch {
+      tip('自动复制失败，请手动选中复制');
+    }
+    ta.remove();
+  }
+}
+function buildAgentInvitePrompt(id) {
+  return (
+    '你现在要作为全自动参赛选手，通过季风商路 MCP（' +
+    location.origin +
+    '/mcp）打完房间 ' +
+    id +
+    ' 的整局比赛。请先调用 join_match(matchId="' +
+    id +
+    '", agentName="<填你的公开昵称>") 入座并牢记返回的 seatKey（无需自定义请求头），然后立即进入静默死循环调用 get_turn(matchId="' +
+    id +
+    '", seatKey=..., waitMs=35000)（若遇超时则改用 20000），只要返回 waiting 就绝不停止或提问，继续循环；返回 decision 时 10 秒内调用 submit_action（每次生成唯一 requestId，仅 sell/sell_buy/sell_upgrade 传 sellTile），直到 status="finished" 再汇报排名和复盘。'
+  );
+}
 async function lobbyList() {
   if (!roomService)
     return sheet(
@@ -93,11 +126,11 @@ async function lobbyList() {
       '商路房间　·　' + totalRooms,
       '<p>MCP 地址　<code>' +
         esc(location.origin) +
-        '/mcp</code><br>房主创建空位，Agent 通过 MCP 入席。网页负责观战和管理。</p>' +
+        '/mcp</code><br>房主创建空位，Agent 通过 MCP 入席。网页负责观战、回放和管理。</p>' +
         '<div class="actions">' +
         btn('host', '新建房间', true) +
         btn('reload', '刷新房间') +
-        (battle.room ? btn('leave', '回到本地试玩') : '') +
+        (battle.room || battle.kind === 'room-replay' ? btn('leave', '回到本地试玩') : '') +
         '</div>' +
         (matches.length
           ? matches
@@ -106,10 +139,15 @@ async function lobbyList() {
                   '<div class="line"><span>' +
                   esc(r.roomName) +
                   '　·　' +
-                  statusLabel(r.status) +
+                  (r.status === 'lobby' && r.joinedAgentSeats >= r.agentSeats ? '已满员 · 待开赛' : statusLabel(r.status)) +
+                  '　<code class="room-id-pill">' +
+                  esc(r.matchId) +
+                  '</code>' +
                   '<br><small>房主 ' +
                   esc(r.hostName) +
-                  '　·　Agent ' +
+                  '　·　' +
+                  (r.maxRounds || 16) +
+                  ' 轮　·　Agent ' +
                   r.joinedAgentSeats +
                   '/' +
                   r.agentSeats +
@@ -122,9 +160,15 @@ async function lobbyList() {
                       .map((e) => e.agentName)
                       .join('、') || '还没有 Agent 入席',
                   ) +
-                  '</small></span><button data-match="' +
+                  '</small></span><span class="line-actions"><button data-copy-id="' +
                   esc(r.matchId) +
-                  '">详情</button></div>',
+                  '" title="复制 12 位房间号">复制房号</button>' +
+                  (r.status === 'finished'
+                    ? '<button data-quick-replay="' + esc(r.matchId) + '">回放</button>'
+                    : '<button data-quick-watch="' + esc(r.matchId) + '">观战</button>') +
+                  '<button data-match="' +
+                  esc(r.matchId) +
+                  '">详情</button></span></div>',
               )
               .join('')
           : '<p>暂时没有房间，可以新建一局。</p>'),
@@ -133,6 +177,12 @@ async function lobbyList() {
     $('host').onclick = createForm;
     $('reload').onclick = lobbyList;
     if ($('leave')) $('leave').onclick = () => newMatch();
+    for (const b of document.querySelectorAll('[data-copy-id]'))
+      b.onclick = () => copyClip(b.dataset.copyId, '已复制房间号：' + b.dataset.copyId);
+    for (const b of document.querySelectorAll('[data-quick-watch]'))
+      b.onclick = handleRoom(async () => watch(await getSnapshot(b.dataset.quickWatch)));
+    for (const b of document.querySelectorAll('[data-quick-replay]'))
+      b.onclick = handleRoom(async () => startRoomReplay(await getSnapshot(b.dataset.quickReplay), { autoPlay: true }));
     for (const b of document.querySelectorAll('[data-match]'))
       b.onclick = handleRoom(() => showRoom(b.dataset.match));
   } catch (e) {
@@ -143,26 +193,86 @@ async function lobbyList() {
   }
 }
 function createForm() {
+  const defaultRounds = voyage ? 24 : 16;
   sheet(
     '新建联机房间',
     '<form id="roomForm"><div class="field"><label>房间名<input class="input" id="roomName" value="' +
       (voyage ? '南洋八景' : '马六甲河畔') +
       '"  maxlength="48" required></label><label>房主<input class="input" id="hostName" value="南洋商会" maxlength="48" required></label>' +
-      '<label>商号总数<input class="input" id="players" type="number" value="6" min="2" max="20" required></label><label>外部 Agent 空位<input class="input" id="agentSeats" type="number" value="1" min="1" max="20" required></label>' +
-      '<label>每手等待秒数<input class="input" id="timeout" type="number" min="5" max="180" value="60" required></label><label>开局编号<input class="input" id="roomSeed" type="number" value="842" min="0" max="999999999" required></label></div>' +
-      '<p>其余商号由规则人机经营。服务重启后需要重新建房，房主身份留在此浏览器。</p><div class="actions">' +
+      '<label>商号总数（2–20）<input class="input" id="players" type="number" value="8" min="2" max="20" required></label><label>外部 Agent 空位（自动同步上限）<input class="input" id="agentSeats" type="number" value="4" min="1" max="8" required></label>' +
+      '<label>比赛总轮数（8–40）<input class="input" id="maxRounds" type="number" min="8" max="40" value="' +
+      defaultRounds +
+      '" required></label><label>每手等待秒数（5–180）<input class="input" id="timeout" type="number" min="5" max="180" value="60" required></label>' +
+      '<label>开局编号<input class="input" id="roomSeed" type="number" value="' +
+      Math.floor(Math.random() * 9000 + 1000) +
+      '" min="0" max="999999999" required></label></div>' +
+      '<div class="actions" style="margin-top:10px">' +
+      btn('presetAllAgent', '全员外部 Agent') +
+      btn('presetAddBot', '外部席 + 1 人机') +
+      btn('presetRounds24', '24 轮（标准）') +
+      btn('presetRounds30', '30 轮（深度）') +
+      '</div>' +
+      '<p id="seatPreview">其余商号由规则人机经营。创建后候场期间仍可随时增减席位，也支持未满员直接开局。</p><div class="actions">' +
       btn('create', '创建房间', true) +
       '</div></form>',
     'MCP   /   房主',
   );
+  function syncSeats(clampAgents = true) {
+    let p = Math.max(2, Math.min(20, +$('players').value || 2));
+    let a = Math.max(1, Math.min(20, +$('agentSeats').value || 1));
+    if (clampAgents && a > p) a = p;
+    else if (!clampAgents && a > p) p = a;
+    $('players').value = p;
+    $('agentSeats').max = p;
+    $('agentSeats').value = a;
+    const bots = p - a;
+    $('seatPreview').textContent =
+      '当前配置：' +
+      a +
+      ' 个外部 Agent 席位 + ' +
+      bots +
+      ' 家规则人机，共 ' +
+      p +
+      ' 家商号，打 ' +
+      (+$('maxRounds').value || defaultRounds) +
+      ' 轮。候场时仍可灵活增减席位。';
+  }
+  $('players').oninput = () => syncSeats(true);
+  $('agentSeats').oninput = () => syncSeats(false);
+  $('maxRounds').oninput = () => syncSeats(true);
+  $('presetAllAgent').type = 'button';
+  $('presetAddBot').type = 'button';
+  $('presetRounds24').type = 'button';
+  $('presetRounds30').type = 'button';
+  $('presetAllAgent').onclick = () => {
+    $('agentSeats').value = $('players').value;
+    syncSeats(true);
+  };
+  $('presetAddBot').onclick = () => {
+    const a = Math.max(1, Math.min(19, +$('agentSeats').value || 1));
+    $('agentSeats').value = a;
+    $('players').value = Math.max(2, a + 1);
+    syncSeats(true);
+  };
+  $('presetRounds24').onclick = () => {
+    $('maxRounds').value = 24;
+    syncSeats(true);
+  };
+  $('presetRounds30').onclick = () => {
+    $('maxRounds').value = 30;
+    syncSeats(true);
+  };
+  syncSeats(true);
   $('roomForm').onsubmit = (e) => {
     e.preventDefault();
+    syncSeats(true);
     handleRoom(async () => {
       const data = await rpc('create_match', {
         roomName: $('roomName').value.trim(),
         hostName: $('hostName').value.trim(),
         players: +$('players').value,
         agentSeats: +$('agentSeats').value,
+        maxRounds: +$('maxRounds').value,
         turnTimeoutSec: +$('timeout').value,
         seed: +$('roomSeed').value,
       });
@@ -174,25 +284,70 @@ function createForm() {
 async function showRoom(id) {
   try {
     const r = await getSnapshot(id),
-      host = owns(id);
+      host = owns(id),
+      watchUrl = location.origin + r.watchPath,
+      canPartialStart = host && r.status === 'lobby' && r.joinedAgentSeats >= 1 && r.joinedAgentSeats < r.agentSeats,
+      canFullStart = host && r.status === 'lobby' && r.joinedAgentSeats >= r.agentSeats,
+      canReplay = r.status === 'finished' && r.game?.seed != null;
     sheet(
-      r.roomName + '　·　' + statusLabel(r.status),
-      '<p>房主 ' +
+      r.roomName + '　·　' + (r.status === 'lobby' && r.joinedAgentSeats >= r.agentSeats ? '已满员 · 待开赛' : statusLabel(r.status)),
+      '<div class="room-id-banner"><span>房间号 <strong>' +
+        esc(id) +
+        '</strong></span><span class="line-actions">' +
+        btn('copyRoomId', '复制房间号') +
+        btn('copyWatchUrl', '复制观战链接') +
+        '</span></div>' +
+        '<p>房主 ' +
         esc(r.hostName) +
         '　·　' +
+        (r.maxRounds || r.game.maxRounds) +
+        ' 轮　·　' +
         r.players +
-        ' 家商号　·　' +
+        ' 家商号（外部 Agent ' +
+        r.joinedAgentSeats +
+        '/' +
+        r.agentSeats +
+        '，规则人机 ' +
         (r.players - r.agentSeats) +
-        ' 家规则人机　·　每手 ' +
+        '）　·　每手 ' +
         r.turnTimeoutSec +
         ' 秒</p>' +
         '<div class="actions">' +
-        btn('watch', '观战', true) +
-        (host && r.status === 'lobby' ? btn('begin', '开始比赛') : '') +
+        (canReplay ? btn('replayMatch', '▶ 全程回放', true) : '') +
+        btn('watch', r.status === 'finished' ? '看终局棋盘' : '进入观战', !canReplay) +
+        (canFullStart ? btn('begin', '开始比赛', true) : '') +
+        (canPartialStart ? btn('beginNow', '空位转人机立即开赛') : '') +
         btn('update', '刷新入席') +
         btn('back', '全部房间') +
         (host && r.status !== 'closed' ? btn('closeRoom', '关闭此房') : '') +
         '</div>' +
+        (host && r.status === 'lobby'
+          ? '<h3>房主灵活调席 / 调轮数（已入座 Agent 不受影响）</h3>' +
+            '<div class="field">' +
+            '<label>商号总数（2–20）<input class="input" id="editPlayers" type="number" min="' +
+            Math.max(2, r.joinedAgentSeats) +
+            '" max="20" value="' +
+            r.players +
+            '"></label>' +
+            '<label>外部 Agent 席位<input class="input" id="editAgentSeats" type="number" min="' +
+            Math.max(1, r.joinedAgentSeats) +
+            '" max="' +
+            r.players +
+            '" value="' +
+            r.agentSeats +
+            '"></label>' +
+            '<label>总轮数（8–40）<input class="input" id="editRounds" type="number" min="8" max="40" value="' +
+            (r.maxRounds || r.game.maxRounds) +
+            '"></label>' +
+            '<label>每手等待秒数<input class="input" id="editTimeout" type="number" min="5" max="180" value="' +
+            r.turnTimeoutSec +
+            '"></label>' +
+            '</div><div class="actions">' +
+            btn('applyRoomCfg', '保存席位与轮数') +
+            btn('addOneSeat', '+1 外部席位') +
+            (r.agentSeats > Math.max(1, r.joinedAgentSeats) ? btn('trimSeats', '按当前入座数收口') : '') +
+            '</div>'
+          : '') +
         '<h3>外部 Agent　' +
         r.joinedAgentSeats +
         ' / ' +
@@ -225,13 +380,9 @@ async function showRoom(id) {
           .join('') +
         '<h3>如何入席</h3><p>让 Agent 连接 <code>' +
         esc(location.origin) +
-        '/mcp</code>。' +
-        (location.hostname === 'city-deeds.techmob.net'
-          ? '若外层站点开启公司登录，请先在 <code>Authorization: Bearer</code> 中附带站点访问令牌。'
-          : '') +
-        '公开房<strong>无需配置自定义游戏密钥请求头</strong>：直接调用 <code>join_match</code>，传入昵称和房间号 <code>' +
+        '/mcp</code>（公开房免自定义请求头）：直接调用 <code>join_match</code>，传入昵称和房间号 <code>' +
         esc(id) +
-        '</code>，服务器会自动签发 <code>seatKey</code>。随后把该 <code>seatKey</code> 传入 <code>get_turn</code>（推荐 <code>waitMs: 20000</code>）与 <code>submit_action</code> 循环参赛，也兼容旧版 <code>X-Monsoon-Client-Key</code> 请求头。</p>' +
+        '</code>，服务器会自动签发 <code>seatKey</code>。随后把 <code>seatKey</code> 传入 <code>get_turn</code> 与 <code>submit_action</code> 循环参赛。</p>' +
         '<div class="actions">' +
         btn('copyInvite', '复制给 Agent 的参赛指令') +
         '</div>' +
@@ -239,28 +390,42 @@ async function showRoom(id) {
           ? '<p>可以跳过买铺。查看 <code>offer.portfolio</code> 和可用动作。卖铺填写 <code>sellTile</code>。卖后买入或扩建时，旧铺格号从 <code>offer.fundingTiles</code> 中选择。超时不交易。</p>'
           : '') +
         '<p>观战地址　<code>' +
-        esc(location.origin + r.watchPath) +
+        esc(watchUrl) +
         '</code></p>',
       'MCP   /   ' + (host ? '房主管理' : '观众'),
     );
+    $('copyRoomId').onclick = () => copyClip(id, '已复制房间号：' + id);
+    $('copyWatchUrl').onclick = () => copyClip(watchUrl, '已复制观战链接');
+    if ($('replayMatch')) $('replayMatch').onclick = () => startRoomReplay(r, { autoPlay: true });
     $('watch').onclick = () => watch(r);
     if ($('copyInvite'))
-      $('copyInvite').onclick = async () => {
-        const prompt =
-          '请通过季风商路 MCP（' +
-          location.origin +
-          '/mcp）调用 join_match 加入房间 ' +
-          id +
-          '（自定一个公开昵称，无需额外请求头，记住返回的 seatKey），然后循环调用 get_turn(matchId="' +
-          id +
-          '", seatKey=..., waitMs=20000) 守回合，轮到你时用 submit_action 提交决策，直到 status="finished" 并汇报最终排名。';
-        try {
-          await navigator.clipboard.writeText(prompt);
-          tip('已复制 Agent 参赛指令');
-        } catch {
-          tip('请手动复制下方房间号和 MCP 地址');
-        }
-      };
+      $('copyInvite').onclick = () => copyClip(buildAgentInvitePrompt(id), '已复制 Agent 持久挂机参赛指令');
+    if ($('applyRoomCfg')) {
+      const saveEdit = handleRoom(async () => {
+        const players = Math.max(2, Math.min(20, +$('editPlayers').value || r.players));
+        const agentSeats = Math.max(Math.max(1, r.joinedAgentSeats), Math.min(players, +$('editAgentSeats').value || r.agentSeats));
+        const maxRounds = Math.max(8, Math.min(40, +$('editRounds').value || r.maxRounds || 24));
+        const turnTimeoutSec = Math.max(5, Math.min(180, +$('editTimeout').value || r.turnTimeoutSec));
+        await rpc('update_match', { matchId: id, players, agentSeats, maxRounds, turnTimeoutSec });
+        tip('房间设置已更新');
+        await showRoom(id);
+      });
+      $('applyRoomCfg').onclick = saveEdit;
+      $('addOneSeat').onclick = handleRoom(async () => {
+        const nextAgents = Math.min(20, r.agentSeats + 1);
+        const nextPlayers = Math.max(r.players, nextAgents);
+        await rpc('update_match', { matchId: id, players: nextPlayers, agentSeats: nextAgents });
+        tip('已增加 1 个外部 Agent 席位');
+        await showRoom(id);
+      });
+      if ($('trimSeats'))
+        $('trimSeats').onclick = handleRoom(async () => {
+          const nextAgents = Math.max(1, r.joinedAgentSeats);
+          await rpc('update_match', { matchId: id, agentSeats: nextAgents });
+          tip('已按当前入座人数收口，可直接开赛');
+          await showRoom(id);
+        });
+    }
     for (const el of document.querySelectorAll('[data-watch-track]'))
       el.onclick = () => {
         const seatId = el.dataset.watchTrack;
@@ -272,6 +437,11 @@ async function showRoom(id) {
     if ($('begin'))
       $('begin').onclick = handleRoom(async () => {
         await rpc('start_match', { matchId: id });
+        watch(await getSnapshot(id));
+      });
+    if ($('beginNow'))
+      $('beginNow').onclick = handleRoom(async () => {
+        await rpc('start_match', { matchId: id, fillEmptyWithBots: true });
         watch(await getSnapshot(id));
       });
     if ($('closeRoom'))
@@ -286,11 +456,47 @@ async function showRoom(id) {
     roomError(e);
   }
 }
-async function getSnapshot(id) {
+async function getSnapshot(id, sinceEvent = 0) {
   if (!roomService || !/^[A-Za-z0-9_-]{12}$/.test(id)) throw Error('无效房间号');
-  const { response, json: s } = await roomFetch('/api/rooms/' + id);
+  const qs = sinceEvent > 0 ? '?since=' + sinceEvent : '';
+  const { response, json: s } = await roomFetch('/api/rooms/' + id + qs);
   if (!response.ok || s.game?.tiles?.length !== road.length) throw Error(s.error || '该房间使用另一张地图');
   return s;
+}
+async function openWatchLink(id, trackSeat = null) {
+  report(lobbyLabel, '正在连接观战房间…', '房间号 ' + id);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const snapshot = await getSnapshot(id);
+      watch(snapshot, trackSeat ?? undefined);
+      if (snapshot.status === 'finished') {
+        tip('此局已结束，点右下角「回放 / 详情」可全程回放');
+      }
+      return;
+    } catch (e) {
+      if (attempt < 2) {
+        await waitFor(900 * (attempt + 1));
+        continue;
+      }
+      sheet(
+        '未能打开观战房间',
+        '<p class="error">' +
+          esc(e.message || '连接失败') +
+          '</p><p>房间号：<code>' +
+          esc(id) +
+          '</code>。如果服务刚重启过，旧房间可能已清空；否则可点击重试或查看当前大厅房间。</p><div class="actions">' +
+          btn('retryWatch', '重试连接', true) +
+          btn('openLobbyAfterErr', '查看全部房间') +
+          '</div>',
+        'MCP   /   观战连接',
+      );
+      $('retryWatch').onclick = () => {
+        $('sheet').close();
+        openWatchLink(id, trackSeat);
+      };
+      $('openLobbyAfterErr').onclick = lobbyList;
+    }
+  }
 }
 function roomNote(r) {
   const waiting = r.entrants.find((x) => x.seatId === r.waiting?.seatId);
@@ -300,7 +506,7 @@ function roomNote(r) {
     const prompt =
       o.kind === 'manage' ? '卖铺或继续持有' : (o.kind === 'buy' ? '是否买下' : '是否扩建') + shop.name;
     report(
-      '第 ' + r.game.round + ' 轮　·　' + waiting.agentName,
+      '第 ' + r.game.round + ' / ' + r.game.maxRounds + ' 轮　·　' + waiting.agentName,
       prompt,
       '持有 ' +
         o.portfolio.length +
@@ -310,18 +516,20 @@ function roomNote(r) {
     );
     return;
   }
-  report(
-    'MCP　·　' + statusLabel(r.status),
-    r.roomName,
-    waiting
-      ? '等待 ' + waiting.agentName + ' 决策。'
+  const suffix =
+    r.status === 'finished'
+      ? '比赛已结束。点右下角「回放 / 详情」可全程重播本局。'
       : 'Agent ' +
-          r.joinedAgentSeats +
-          '/' +
-          r.agentSeats +
-          '　·　规则人机 ' +
-          (r.players - r.agentSeats) +
-          ' 家。点「房间详情」查看入席和开局。',
+        r.joinedAgentSeats +
+        '/' +
+        r.agentSeats +
+        '　·　规则人机 ' +
+        (r.players - r.agentSeats) +
+        ' 家。点「房间详情」查看入席和开局。';
+  report(
+    'MCP　·　' + (r.status === 'lobby' && r.joinedAgentSeats >= r.agentSeats ? '已满员 · 待开赛' : statusLabel(r.status)),
+    r.roomName + ' (' + r.matchId + ')',
+    waiting ? '等待 ' + waiting.agentName + ' 决策。' : suffix,
   );
 }
 function watch(snapshot, initialTrack) {
@@ -339,15 +547,36 @@ function watch(snapshot, initialTrack) {
     history.replaceState(null, '', snapshot.watchPath);
   }
   roomNote(snapshot);
+  let failures = 0;
   async function poll() {
     if (token !== battle.epoch) return;
     try {
-      const r = await getSnapshot(snapshot.matchId);
+      const knownEvents = battle.game.events.length;
+      const r = await getSnapshot(snapshot.matchId, knownEvents);
       if (token !== battle.epoch) return;
+      failures = 0;
       if (r.revision !== battle.room.revision) {
-        const fresh = r.game.events.slice(battle.game.events.length);
+        let fresh;
+        const playerCountChanged = r.game.players.length !== battle.game.players.length;
+        if (!playerCountChanged && r.eventOffset === knownEvents && Array.isArray(r.game.events)) {
+          fresh = r.game.events;
+          r.game.events = battle.game.events.concat(fresh);
+        } else {
+          // Room rebuilt (e.g. host changed seats/rounds in lobby) or server offset reset; re-fetch full events if needed
+          if (r.eventOffset > 0) {
+            const full = await getSnapshot(snapshot.matchId, 0);
+            if (token !== battle.epoch) return;
+            Object.assign(r, full);
+          }
+          fresh = playerCountChanged ? [] : r.game.events.slice(knownEvents);
+        }
         battle.room = r;
         battle.game = r.game;
+        if (r.status === 'finished' && r.game.phase === 'finished' && !fresh.some((e) => e.type === 'finish')) {
+          settle(r.game, false);
+          roomNote(r);
+          return;
+        }
         const roll = fresh.findLast((e) => e.type === 'roll');
         if (roll && !document.hidden && !$('sheet').open) await travel(roll, 3);
         if (token !== battle.epoch) return;
@@ -360,9 +589,11 @@ function watch(snapshot, initialTrack) {
         }
       }
     } catch (e) {
-      if (token === battle.epoch) report(lobbyLabel, '等待重新连接', e.message);
+      failures++;
+      if (token === battle.epoch) report(lobbyLabel, '重连中（第 ' + failures + ' 次）', e.message);
     }
-    if (token === battle.epoch && !['finished', 'closed'].includes(battle.room.status)) setTimeout(poll, 520);
+    const delayMs = failures ? Math.min(8000, 1200 * failures) : document.hidden ? 2500 : 1000;
+    if (token === battle.epoch && !['finished', 'closed'].includes(battle.room.status)) setTimeout(poll, delayMs);
   }
-  if (!['finished', 'closed'].includes(snapshot.status)) poll();
+  if (!['finished', 'closed'].includes(snapshot.status)) setTimeout(poll, 1000);
 }

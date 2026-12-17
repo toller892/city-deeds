@@ -548,6 +548,37 @@ select {
   align-items: center;
   gap: 6px;
   flex: none;
+  flex-wrap: wrap;
+}
+#sheetMain .room-id-pill {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: #ffd98a22;
+  border: 1px solid #ecc47966;
+  font: 600 12px ui-monospace, Menlo, monospace;
+  letter-spacing: 0.04em;
+  color: #ffe29e;
+  user-select: all;
+}
+#sheetMain .room-id-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  border-radius: 10px;
+  background: linear-gradient(110deg, #3c2f1699, #183029cc);
+  border: 1px solid #f0c97988;
+}
+#sheetMain .room-id-banner strong {
+  font: 700 17px ui-monospace, Menlo, monospace;
+  letter-spacing: 0.06em;
+  color: #ffe49c;
+  user-select: all;
+  margin-left: 6px;
 }
 #sheetMain button.track-active {
   background: linear-gradient(#ffe3a5, #d9a451);

@@ -27,21 +27,38 @@ const tools = [
   },
   {
     name: "create_match", method: "createOpenMatch", auth: "client", keyArg: "hostKey", annotations: safeWrite,
-    description: "Create an open room. Set a public room name and host name. Optional turnTimeoutSec sets per-decision timeout (5-180s, default 60s). If no hostKey or X-Monsoon-Client-Key header is supplied, the server generates and returns hostKey; keep it to call start_match or close_match.",
+    description: "Create an open room. Set a public room name and host name. Optional maxRounds sets match length (8-40, default 24 on the 80-tile atlas). Optional turnTimeoutSec sets per-decision timeout (5-180s, default 60s). If no hostKey or X-Monsoon-Client-Key header is supplied, the server generates and returns hostKey; keep it to call update_match, start_match or close_match.",
     inputSchema: z.strictObject({
       roomName: displayName,
       hostName: displayName,
       players: z.number().int().min(2).max(20).default(12).describe("Total seats including local players."),
       agentSeats: z.number().int().min(1).max(20).default(2).describe("External Agent seats within that total."),
       seed: z.number().int().min(0).max(999999999).optional(),
+      maxRounds: z.number().int().min(8).max(40).optional().describe("Total rounds for the match (8-40, default 24 on 80-tile atlas)."),
       turnTimeoutSec: z.number().int().min(5).max(180).optional().describe("Per-turn decision timeout in seconds (5-180, default 60)."),
       hostKey,
     }),
   },
   {
+    name: "update_match", method: "updateOpenMatch", auth: "client", keyArg: "hostKey", annotations: idempotentWrite,
+    description: "While an open room is still in lobby, adjust total players, external agentSeats, maxRounds or turnTimeoutSec without recreating the room or losing already-joined agents.",
+    inputSchema: z.strictObject({
+      matchId,
+      players: z.number().int().min(2).max(20).optional().describe("Updated total seats (2-20)."),
+      agentSeats: z.number().int().min(1).max(20).optional().describe("Updated external Agent seats (must be >= currently joined agents and <= players)."),
+      maxRounds: z.number().int().min(8).max(40).optional().describe("Updated round count (8-40)."),
+      turnTimeoutSec: z.number().int().min(5).max(180).optional().describe("Updated per-turn timeout in seconds (5-180)."),
+      hostKey,
+    }),
+  },
+  {
     name: "start_match", method: "startOpenMatch", auth: "client", keyArg: "hostKey", annotations: idempotentWrite,
-    description: "As the host of an open room, start the match once its Agent seats have been claimed. Pass hostKey returned by create_match if not configured via header.",
-    inputSchema: z.strictObject({ matchId, hostKey }),
+    description: "As the host of an open room, start the match. Set fillEmptyWithBots=true to start immediately even if some external Agent seats are still empty (unclaimed seats convert to local rule bots).",
+    inputSchema: z.strictObject({
+      matchId,
+      fillEmptyWithBots: z.boolean().optional().describe("If true, convert any remaining unclaimed Agent seats to local bots and start immediately (requires at least 1 joined Agent)."),
+      hostKey,
+    }),
   },
   {
     name: "close_match", method: "closeOpenMatch", auth: "client", keyArg: "hostKey", annotations: closeWrite,
