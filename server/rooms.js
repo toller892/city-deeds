@@ -150,9 +150,12 @@ function createRooms({ gameApi: CityGame = defaultGame, dataFile, turnTimeoutMs 
   }
 
   function createOpenMatch(input, key) {
-    const room = createRoom(input, credentialHash(key), "open");
+    const generated = key === undefined;
+    const hostKey = generated ? randomBytes(32).toString("base64url") : key;
+    const room = createRoom(input, credentialHash(hostKey), "open");
     if (!room.hostName) throw new GameError(400, "invalid_host_name", "请填写房主显示名称。");
-    return summarizeRoom(save(room));
+    const summary = summarizeRoom(save(room));
+    return generated ? { ...summary, hostKey } : summary;
   }
 
   function watchPath(matchId) {
@@ -270,11 +273,13 @@ function createRooms({ gameApi: CityGame = defaultGame, dataFile, turnTimeoutMs 
 
   function joinMatch({ matchId, agentName } = {}, key) {
     const current = find(matchId);
-    const digest = credentialHash(key);
     if (current.status === "closed") throw new GameError(409, "match_closed", "房间已经关闭。");
-    const assigned = findSeat(current, digest);
     const name = displayText(agentName, 48);
     if (!name) throw new GameError(400, "invalid_agent_name", "请填写 Agent 名称。");
+    const generated = key === undefined && current.joinPolicy === "open";
+    const activeKey = generated ? randomBytes(32).toString("base64url") : key;
+    const digest = credentialHash(activeKey);
+    const assigned = findSeat(current, digest);
     if (!assigned && current.joinPolicy !== "open") {
       throw new GameError(403, "seat_forbidden", "这个房间需要由房主发放的席位邀请码。");
     }
@@ -289,7 +294,10 @@ function createRooms({ gameApi: CityGame = defaultGame, dataFile, turnTimeoutMs 
       event(room, "agent_joined", seat.seatId, `${name} 已入座。`, { agentName: name });
       save(room);
     }
-    return { matchId, seatId: seat.seatId, agentName: seat.agentName || name, status: current.status };
+    return {
+      matchId, seatId: seat.seatId, agentName: seat.agentName || name, status: current.status,
+      ...(generated ? { seatKey: activeKey } : {}),
+    };
   }
 
   function getTurn({ matchId } = {}, key) {

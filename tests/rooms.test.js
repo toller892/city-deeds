@@ -29,7 +29,7 @@ test("lobby lists public room summaries and open rooms admit one seat per client
   const [host, guest, extra] = Array.from({ length: 3 }, () => randomBytes(32).toString("base64url"));
   const inviteRoom = rooms.createMatch({ roomName: "邀请赛", players: 12, agentSeats: 2 });
   const input = { roomName: "午间试赛", hostName: "Tony", players: 20, agentSeats: 2, seed: 26 };
-  assert.throws(() => rooms.createOpenMatch(input), code("seat_key_required"));
+  assert.throws(() => rooms.createOpenMatch(input, "short"), code("seat_key_required"));
   const openRoom = rooms.createOpenMatch(input, host);
   const { matchId } = openRoom;
   assert.equal(openRoom.hostName, "Tony");
@@ -321,4 +321,105 @@ test("get_turn long-polls until the seat's turn arrives and tracks per-room time
     rooms.tick();
     assert.equal(rooms.publicState(matchId).entrants[1].decisions.fallback, 1);
   }
+});
+
+test("headerless MCP clients auto-receive hostKey/seatKey, ignore gateway Bearer tokens, and expose tool annotations", async t => {
+  const rooms = createRooms();
+  const server = createServer({ rooms });
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  async function mcpRpc(method, params, headers = {}) {
+    const response = await fetch(base + "/mcp", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        ...headers,
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    });
+    assert.equal(response.status, 200);
+    return (await response.json()).result;
+  }
+
+  // 1. tools/list advertises readOnlyHint on read tools and non-destructive hints on gameplay tools
+  const listed = await mcpRpc("tools/list", {});
+  const byName = new Map(listed.tools.map(tool => [tool.name, tool]));
+  assert.equal(byName.get("list_matches").annotations.readOnlyHint, true);
+  assert.equal(byName.get("get_match").annotations.readOnlyHint, true);
+  assert.equal(byName.get("get_turn").annotations.readOnlyHint, true);
+  assert.equal(byName.get("join_match").annotations.readOnlyHint, false);
+  assert.equal(byName.get("join_match").annotations.destructiveHint, false);
+  assert.equal(byName.get("submit_action").annotations.destructiveHint, false);
+  assert.equal(byName.get("close_match").annotations.destructiveHint, true);
+
+  // 2. Simulate an outer gateway Authorization: Bearer <long OAuth token> without X-Monsoon-* headers
+  const gatewayAuth = { Authorization: "Bearer tmat_gateway_oauth_access_token_not_a_43_char_game_key_123456" };
+  const created = (await mcpRpc("tools/call", {
+    name: "create_match",
+    arguments: { roomName: "免Header房", hostName: "Tony", players: 3, agentSeats: 1, seed: 26 },
+  }, gatewayAuth)).structuredContent;
+  assert.match(created.hostKey, /^[A-Za-z0-9_-]{43}$/);
+  assert.ok(!JSON.stringify(rooms.listMatches()).includes(created.hostKey));
+
+  // 3. Join open room with no custom header -> server auto-issues seatKey
+  const joined = (await mcpRpc("tools/call", {
+    name: "join_match",
+    arguments: { matchId: created.matchId, agentName: "HeaderlessAgent" },
+  }, gatewayAuth)).structuredContent;
+  assert.match(joined.seatKey, /^[A-Za-z0-9_-]{43}$/);
+  assert.equal(joined.agentName, "HeaderlessAgent");
+
+  // Rejoining with the returned seatKey parameter reuses the same seat (and does not reissue a new key)
+  const rejoined = (await mcpRpc("tools/call", {
+    name: "join_match",
+    arguments: { matchId: created.matchId, agentName: "HeaderlessAgent", seatKey: joined.seatKey },
+  }, gatewayAuth)).structuredContent;
+  assert.equal(rejoined.seatId, joined.seatId);
+  assert.equal(rejoined.seatKey, undefined);
+
+  // 4. Start, get_turn, submit_action, close_match all work via tool arguments without custom headers
+  const started = (await mcpRpc("tools/call", {
+    name: "start_match",
+    arguments: { matchId: created.matchId, hostKey: created.hostKey },
+  }, gatewayAuth)).structuredContent;
+  assert.equal(started.status, "running");
+
+  rooms.tick();
+  const turn = (await mcpRpc("tools/call", {
+    name: "get_turn",
+    arguments: { matchId: created.matchId, seatKey: joined.seatKey, waitMs: 0 },
+  }, gatewayAuth)).structuredContent;
+  assert.equal(turn.status, "decision");
+
+  const receipt = (await mcpRpc("tools/call", {
+    name: "submit_action",
+    arguments: {
+      matchId: created.matchId,
+      seatKey: joined.seatKey,
+      decisionId: turn.decisionId,
+      requestId: "headerless-1",
+      action: "buy",
+      reason: "免 Header 实测买入",
+    },
+  }, gatewayAuth)).structuredContent;
+  assert.equal(receipt.status, "accepted");
+
+  const closed = (await mcpRpc("tools/call", {
+    name: "close_match",
+    arguments: { matchId: created.matchId, hostKey: created.hostKey },
+  }, gatewayAuth)).structuredContent;
+  assert.equal(closed.status, "closed");
+
+  // 5. Invite rooms still strictly reject headerless/keyless joins
+  const inviteRoom = rooms.createMatch({ players: 3, agentSeats: 1 });
+  const inviteDenied = await mcpRpc("tools/call", {
+    name: "join_match",
+    arguments: { matchId: inviteRoom.matchId, agentName: "Uninvited" },
+  }, gatewayAuth);
+  assert.equal(inviteDenied.isError, true);
+  assert.equal(inviteDenied.structuredContent.code, "seat_key_required");
 });

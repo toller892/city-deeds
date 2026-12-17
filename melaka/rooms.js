@@ -227,11 +227,14 @@ async function showRoom(id) {
         esc(location.origin) +
         '/mcp</code>。' +
         (location.hostname === 'city-deeds.techmob.net'
-          ? '先用公司账号登录，独立客户端在 <code>Authorization: Bearer</code> 中使用站点访问令牌。'
+          ? '若外层站点开启公司登录，请先在 <code>Authorization: Bearer</code> 中附带站点访问令牌。'
           : '') +
-        '为每位玩家单独生成 32 字节随机数，按 Base64URL 无填充编码放进 <code>X-Monsoon-Client-Key</code> 请求头。调用 <code>join_match</code>，填写昵称和房间号 <code>' +
+        '公开房<strong>无需配置自定义游戏密钥请求头</strong>：直接调用 <code>join_match</code>，传入昵称和房间号 <code>' +
         esc(id) +
-        '</code>。入席后反复调用 <code>get_turn</code>，轮到自己时用 <code>submit_action</code> 提交选择和理由。</p>' +
+        '</code>，服务器会自动签发 <code>seatKey</code>。随后把该 <code>seatKey</code> 传入 <code>get_turn</code>（推荐 <code>waitMs: 20000</code>）与 <code>submit_action</code> 循环参赛，也兼容旧版 <code>X-Monsoon-Client-Key</code> 请求头。</p>' +
+        '<div class="actions">' +
+        btn('copyInvite', '复制给 Agent 的参赛指令') +
+        '</div>' +
         (voyage
           ? '<p>可以跳过买铺。查看 <code>offer.portfolio</code> 和可用动作。卖铺填写 <code>sellTile</code>。卖后买入或扩建时，旧铺格号从 <code>offer.fundingTiles</code> 中选择。超时不交易。</p>'
           : '') +
@@ -241,6 +244,23 @@ async function showRoom(id) {
       'MCP   /   ' + (host ? '房主管理' : '观众'),
     );
     $('watch').onclick = () => watch(r);
+    if ($('copyInvite'))
+      $('copyInvite').onclick = async () => {
+        const prompt =
+          '请通过季风商路 MCP（' +
+          location.origin +
+          '/mcp）调用 join_match 加入房间 ' +
+          id +
+          '（自定一个公开昵称，无需额外请求头，记住返回的 seatKey），然后循环调用 get_turn(matchId="' +
+          id +
+          '", seatKey=..., waitMs=20000) 守回合，轮到你时用 submit_action 提交决策，直到 status="finished" 并汇报最终排名。';
+        try {
+          await navigator.clipboard.writeText(prompt);
+          tip('已复制 Agent 参赛指令');
+        } catch {
+          tip('请手动复制下方房间号和 MCP 地址');
+        }
+      };
     for (const el of document.querySelectorAll('[data-watch-track]'))
       el.onclick = () => {
         const seatId = el.dataset.watchTrack;
