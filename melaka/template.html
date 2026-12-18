@@ -35,6 +35,7 @@ button:disabled{cursor:wait;opacity:.72}.round{border-radius:50%;width:42px;heig
 <body>
 <div id="loading"><b>季风商路</b><span id="message">正在翻开马六甲河畔</span></div>
 <canvas id="stage" aria-label="马六甲河畔立体书，拖动转动视角，滚轮缩放，数字键切换镜头"></canvas>
+<div id="thoughtBubble" class="ui" hidden role="button" tabindex="0" aria-live="polite" title="点击查看完整思考过程"></div>
 <header class="title ui"><h1>季风商路</h1><p>马六甲河畔</p></header>
 <div class="scorebar ui etched">
 <button id="atlas" title="对照 8 个街区的原版棋盘">原版全图 ↗</button><button id="setup" title="新局、实战回放与联机房间">本地对局</button><span id="round"></span><span id="weather"></span><button id="lobby">联机房间</button>
@@ -59,6 +60,20 @@ button:disabled{cursor:wait;opacity:.72}.round{border-radius:50%;width:42px;heig
 <div id="notice" class="etched ui" aria-live="polite">
   <div id="context"></div><div id="newsline"></div><div id="subtitle"></div>
 </div>
+<button id="thoughtToggle" class="etched ui" type="button" hidden title="展开完整思考过程">💭 思考实况 <em id="thoughtToggleBadge">0</em></button>
+<aside id="thoughtPanel" class="etched ui" aria-label="Agent 思考实况">
+  <div class="tp-head">
+    <div class="tp-title">💭 思考实况 <em id="thoughtCount">0</em></div>
+    <div class="tp-filters" role="tablist" aria-label="筛选思考记录">
+      <button type="button" data-tf="all" aria-pressed="true">全部</button>
+      <button type="button" data-tf="ai" aria-pressed="false">Agent</button>
+      <button type="button" data-tf="focus" aria-pressed="false">追踪</button>
+    </div>
+    <button type="button" id="thoughtClose" class="tp-close" title="收起思考实况" aria-label="收起思考实况">▸</button>
+  </div>
+  <div id="thoughtLive" class="tp-live" hidden></div>
+  <div id="thoughtFeed" class="tp-feed"></div>
+</aside>
 <div id="cameraPanel" class="cluster ui" hidden>
  <button id="wide" title="全景复位 · 1" aria-pressed="true">全景</button><button id="clock" title="钟楼 · 2">钟楼</button>
  <button id="street" title="骑楼 · 3">骑楼</button><button id="cruise" title="河面 · 4">游船</button>

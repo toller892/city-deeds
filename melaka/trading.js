@@ -104,8 +104,11 @@
         )[0];
     const weak = cheapest(owned);
     const incoming = traffic(offer.tile);
+    const incomingPct = Math.round(incoming * 100);
     const left = offer.roundsLeft ?? 10;
     const target = offer.kind;
+    const shopName = offer.name || '当前铺位';
+    const actWord = target === 'upgrade' ? '扩建' : '买下';
     if (target === 'buy' || target === 'upgrade') {
       const extra = target === 'buy' ? offer.rentAfter : offer.rentAfter - offer.rentNow;
       const need = player.order?.needs?.[offer.good] || 0;
@@ -120,6 +123,11 @@
             '成交后还剩 ' +
             after +
             ' 元。',
+          thought:
+            `当前现金 ${cash} 元，剩余 ${left} 轮，评估「${shopName}」需投入 ${offer.cost} 元（预期新增租金 +${extra} 元/次，后方对手下轮踏入概率约 ${incomingPct}%）。` +
+            (wants ? '此外该铺货物正好可补足当前船期货单。' : '') +
+            `成交后剩余 ${after} 元，高于安全储备线 ${floor} 元，值得出手。`,
+          nextPlan: `准备花 ${offer.cost} 元${actWord}「${shopName}」`,
         };
       }
       const swap = cheapest(
@@ -135,6 +143,9 @@
           action: 'sell_' + target,
           sellTile: swap.tile,
           reason: '卖掉' + swap.name + '，把钱转到下一手更可能收到租金的店。',
+          thought:
+            `当前现金 ${cash} 元不足以直接${actWord}「${shopName}」（需 ${offer.cost} 元），但后方对手踏入概率约 ${incomingPct}%、新增租金 +${extra} 元/次；对比手上低效铺位「${swap.name}」（可回笼 ${swap.salePrice} 元，当前租金 ${swap.rent} 元），置换后收益效率更高。`,
+          nextPlan: `准备卖掉「${swap.name}」置换并${actWord}「${shopName}」`,
         };
       }
     }
@@ -144,6 +155,9 @@
         sellTile: weak.tile,
         reason:
           '手上只剩 ' + cash + ' 元，先卖掉' + weak.name + '回笼 ' + weak.salePrice + ' 元，以防被迫半价清算。',
+        thought:
+          `目前现金仅剩 ${cash} 元，低于警戒线（${Math.round(reserve * 0.58)} 元），一旦踩到高租铺位可能触发 5 折强制清算。趁现在主动按 8 折卖出冷门铺「${weak.name}」可回笼 ${weak.salePrice} 元，守住流动性。`,
+        nextPlan: `准备主动卖出「${weak.name}」回笼 ${weak.salePrice} 元`,
       };
     }
     return {
@@ -154,6 +168,13 @@
           : left === 0
             ? '最后一轮，保留现金。'
             : '保留周转金，暂不投入这间店。',
+      thought:
+        target === 'manage'
+          ? `当前现金 ${cash} 元，持有 ${owned.length} 间商铺，资金链稳健，没有必要折价抛售现有资产。`
+          : left === 0
+            ? `已进入最后决胜轮，此时投入 ${offer.cost} 元难以收回租金成本，保持现金净值最稳妥。`
+            : `当前现金 ${cash} 元，${actWord}「${shopName}」需 ${offer.cost} 元，成交后余款 ${cash - offer.cost} 元偏紧（后方客流概率约 ${incomingPct}%），先留现金防付租。`,
+      nextPlan: target === 'manage' ? '准备保留现有商铺，继续收租' : `准备跳过「${shopName}」，留足周转现金`,
     };
   }
   const market = { menu, plan, decide, portfolio, salePct };

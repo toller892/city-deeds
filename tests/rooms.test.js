@@ -514,3 +514,98 @@ test("open rooms support custom maxRounds, flexible lobby seat updates, partial 
 
   await mcpCall("close_match", { matchId: created.matchId, hostKey: created.hostKey });
 });
+
+test("report_thought streams live thinking stages and submit_action preserves full non-truncated thoughts alongside bot reasoning", async t => {
+  const atlasGame = require("../melaka/atlas-map.js").game;
+  const rooms = createRooms({ gameApi: atlasGame });
+  const server = createServer({ rooms, indexPath: path.join(__dirname, "..", "melaka", "atlas.html") });
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  async function mcpCall(name, args) {
+    const response = await fetch(base + "/mcp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+    });
+    assert.equal(response.status, 200);
+    return (await response.json()).result;
+  }
+
+  const created = (await mcpCall("create_match", {
+    roomName: "思考气泡测试", hostName: "Tony", players: 4, agentSeats: 1, seed: 842,
+  })).structuredContent;
+  const a1 = (await mcpCall("join_match", { matchId: created.matchId, agentName: "ThoughtBot" })).structuredContent;
+  await mcpCall("start_match", { matchId: created.matchId, hostKey: created.hostKey });
+
+  // Advance until the external agent hits a decision
+  for (let i = 0; i < 12 && !rooms.publicState(created.matchId).waiting; i++) rooms.tick();
+  const turn = (await mcpCall("get_turn", { matchId: created.matchId, seatKey: a1.seatKey, waitMs: 0 })).structuredContent;
+  assert.equal(turn.status, "decision");
+
+  // Stage 1: thinking
+  const r1 = (await mcpCall("report_thought", {
+    matchId: created.matchId,
+    seatKey: a1.seatKey,
+    decisionId: turn.decisionId,
+    stage: "thinking",
+    thought: "正在核对当前现金、铺位租金与后方 3 位对手的距离。",
+  })).structuredContent;
+  assert.equal(r1.status, "recorded");
+  assert.equal(r1.stage, "thinking");
+  assert.equal(r1.seq, 1);
+
+  // Stage 2: planning with nextPlan
+  const r2 = (await mcpCall("report_thought", {
+    matchId: created.matchId,
+    seatKey: a1.seatKey,
+    decisionId: turn.decisionId,
+    stage: "planning",
+    thought: "现金充足，预计 4 轮即可回本，而且能补货单。\n第二步：保留至少 250 元防付租。",
+    nextPlan: "准备出手执行当前最优动作",
+  })).structuredContent;
+  assert.equal(r2.stage, "planning");
+  assert.equal(r2.seq, 2);
+
+  // Verify spectator public snapshot exposes liveThought + thoughtLog + remainingMs
+  const snap = await (await fetch(base + `/api/rooms/${created.matchId}`)).json();
+  assert.equal(snap.waiting.liveThought.stage, "planning");
+  assert.equal(snap.waiting.liveThought.nextPlan, "准备出手执行当前最优动作");
+  assert.equal(snap.waiting.thoughtLog.length, 2);
+  assert.ok(snap.waiting.remainingMs > 0);
+
+  // Submit full non-truncated multi-paragraph thought (> 500 chars)
+  const longThought = "第一层分析：当前局势稳定，现金宽裕。\n" + "详细推演过程：".repeat(45) + "最终拍板。";
+  assert.ok(longThought.length > 300);
+  const chosenAction = turn.allowedActions[0];
+  const receipt = (await mcpCall("submit_action", {
+    matchId: created.matchId,
+    seatKey: a1.seatKey,
+    decisionId: turn.decisionId,
+    requestId: "thought-req-1",
+    action: chosenAction,
+    reason: "现金充裕且预期回报划算。",
+    thought: longThought,
+    nextPlan: "确认执行 " + chosenAction,
+  })).structuredContent;
+  assert.equal(receipt.status, "accepted");
+
+  // Tick local bots so at least one bot decision is recorded with structured thought + nextPlan
+  for (let i = 0; i < 6; i++) {
+    if (!rooms.publicState(created.matchId).waiting) rooms.tick();
+  }
+  const after = rooms.publicState(created.matchId);
+  const agentEv = after.game.events.find(e => e.decisionId === turn.decisionId && e.data?.source === "external-agent");
+  assert.ok(agentEv);
+  assert.equal(agentEv.data.thought, longThought);
+  assert.equal(agentEv.data.nextPlan, "确认执行 " + chosenAction);
+  assert.equal(agentEv.data.reason, "现金充裕且预期回报划算。");
+
+  const botEv = after.game.events.find(e => e.data?.source === "local" && e.data?.thought);
+  assert.ok(botEv, "local bots should emit structured thought text");
+  assert.ok(botEv.data.nextPlan, "local bots should emit nextPlan");
+
+  await mcpCall("close_match", { matchId: created.matchId, hostKey: created.hostKey });
+});

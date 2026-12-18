@@ -11,6 +11,11 @@ const battle = {
   busy: false,
   room: null,
   replayData: null,
+  bubble: null,
+  thoughtCollapsed: false,
+  thoughtFilter: 'all',
+  highlightDecisionId: null,
+  thoughtRenderKey: '',
   epoch: 0,
 };
 const waitFor = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -149,6 +154,243 @@ function announce(title, detail, ms = 2360) {
   $('callout').hidden = false;
   headlineTimer = setTimeout(() => ($('callout').hidden = true), ms);
 }
+const DECISION_TYPES = new Set(['buy', 'upgrade', 'sell', 'pass', 'drum', 'boat', 'tea']);
+function decisionEventsOf(g) {
+  return (g?.events || []).filter((e) => DECISION_TYPES.has(e.type) && e.data?.source);
+}
+function offerContextLine(g, offer) {
+  if (!g || !offer) return '';
+  const tile = g.tiles?.[offer.tile];
+  const tileName = offer.name || tile?.name || '当前地点';
+  if (CityGame.arcades[offer.kind]) return '遭遇「' + CityGame.arcades[offer.kind] + '」· ' + tileName;
+  if (offer.kind === 'manage') return '检视持仓 · ' + tileName + '（现有 ' + (offer.portfolio?.length || 0) + ' 间店）';
+  const act = offer.kind === 'upgrade' ? '扩建' : '买下';
+  const rent = offer.rentAfter ?? (tile ? CityGame.rentFor(g, tile) : null);
+  return '评估' + act + '「' + tileName + '」· ' + (offer.cost ?? 0) + ' 元' + (rent ? ' / 租金 ' + rent : '');
+}
+function actionSummaryLabel(g, ev) {
+  if (!ev) return '';
+  const d = ev.data || {};
+  const tileName = g?.tiles?.[d.tile]?.name || '铺位';
+  if (d.source === 'fallback') return '超时代走 · ' + (ev.type === 'pass' ? '跳过' : d.label || ev.type);
+  if (ev.type === 'buy') return (d.sale ? '卖旧买下' : '买下') + '「' + tileName + '」';
+  if (ev.type === 'upgrade') return (d.sale ? '卖旧扩建' : '扩建') + '「' + tileName + '」';
+  if (ev.type === 'sell') return '卖出「' + tileName + '」+' + (d.proceeds ?? d.sale?.salePrice ?? 0) + ' 元';
+  if (CityGame.arcades[ev.type]) {
+    const sign = d.delta > 0 ? '+' + d.delta : String(d.delta ?? 0);
+    return CityGame.arcades[ev.type] + ' · ' + (d.label || d.action || '') + ' (' + sign + ' 元)';
+  }
+  if (ev.type === 'pass') {
+    if (d.kind === 'manage') return '保留现有商铺';
+    if (CityGame.arcades[d.kind]) return '跳过「' + CityGame.arcades[d.kind] + '」';
+    return '放弃' + (d.kind === 'upgrade' ? '扩建' : '购铺') + '「' + tileName + '」';
+  }
+  return ev.type;
+}
+function inferNextPlan(g, ev) {
+  const d = ev?.data || {};
+  if (d.nextPlan) return d.nextPlan;
+  const tileName = g?.tiles?.[d.tile]?.name || '当前铺位';
+  if (ev.type === 'buy') return (d.sale ? '准备卖出「' + d.sale.name + '」并买下' : '准备买下') + '「' + tileName + '」';
+  if (ev.type === 'upgrade') return (d.sale ? '准备卖出「' + d.sale.name + '」并扩建' : '准备扩建') + '「' + tileName + '」';
+  if (ev.type === 'sell') return '准备主动卖出「' + tileName + '」回笼现金';
+  if (CityGame.arcades[ev.type]) return '准备在「' + CityGame.arcades[ev.type] + '」选择「' + (d.label || d.action) + '」';
+  if (ev.type === 'pass') {
+    if (d.kind === 'manage') return '准备保留现有商铺，继续收租';
+    if (CityGame.arcades[d.kind]) return '准备跳过「' + CityGame.arcades[d.kind] + '」';
+    return '准备暂不投入「' + tileName + '」，保留现金';
+  }
+  return '';
+}
+function bubbleRemainingText(deadlineAt) {
+  if (!deadlineAt) return '';
+  const sec = Math.max(0, Math.ceil((deadlineAt - Date.now()) / 1000));
+  return sec + 's';
+}
+function renderThoughtBubble() {
+  const el = $('thoughtBubble');
+  if (!el) return;
+  const b = battle.bubble;
+  if (!b || !battle.game) {
+    el.hidden = true;
+    return;
+  }
+  const idx = battle.game.players.findIndex((p) => p.id === b.seatId);
+  const stageMeta = {
+    thinking: { label: '💭 思考中', dots: true, planPrefix: '下一步准备：' },
+    planning: { label: '🎯 准备决策', dots: true, planPrefix: '准备决策：' },
+    decided: { label: '✅ 决策完毕', dots: false, planPrefix: '最终决策：' },
+  }[b.stage] || { label: '💭 思考中', dots: true, planPrefix: '下一步准备：' };
+  const timer = b.stage !== 'decided' && b.deadlineAt ? bubbleRemainingText(b.deadlineAt) : '';
+  el.dataset.stage = b.stage || 'thinking';
+  el.innerHTML =
+    '<div class="tb-head">' +
+    (idx >= 0 ? chip(idx) : '') +
+    '<span class="tb-name">' +
+    esc(displayName(b.seatId)) +
+    '</span><span class="tb-stage">' +
+    stageMeta.label +
+    (stageMeta.dots ? '<span class="tb-dots"><span></span><span></span><span></span></span>' : '') +
+    '</span>' +
+    (timer ? '<span class="tb-timer">' + esc(timer) + '</span>' : '') +
+    '</div>' +
+    (b.topic ? '<div class="tb-topic">' + esc(b.topic) + '</div>' : '') +
+    (b.thought ? '<div class="tb-body">' + esc(b.thought) + '</div>' : '') +
+    (b.nextPlan
+      ? '<div class="tb-plan"><b>' + stageMeta.planPrefix + '</b>' + esc(b.nextPlan) + '</div>'
+      : '') +
+    '<div class="tb-foot">点击展开完整思考 ›</div>' +
+    '<div class="tb-tail" aria-hidden="true"><i></i><i></i></div>';
+  if (typeof updateThoughtBubblePos === 'function') updateThoughtBubblePos();
+}
+function setThoughtBubble(data) {
+  battle.bubble = data ? { ...data, updatedAt: Date.now() } : null;
+  renderThoughtBubble();
+  renderThoughtPanel();
+  pausedDirty = true;
+}
+function clearThoughtBubble() {
+  battle.bubble = null;
+  const el = $('thoughtBubble');
+  if (el) el.hidden = true;
+  renderThoughtPanel();
+}
+function renderThoughtPanel(force = false) {
+  const panel = $('thoughtPanel'),
+    toggle = $('thoughtToggle'),
+    liveBox = $('thoughtLive'),
+    feed = $('thoughtFeed');
+  if (!panel || !toggle || !liveBox || !feed || !battle.game) return;
+  const g = battle.game;
+  const all = decisionEventsOf(g);
+  const countEl = $('thoughtCount'),
+    badgeEl = $('thoughtToggleBadge');
+  if (countEl) countEl.textContent = String(all.length);
+  if (badgeEl) badgeEl.textContent = String(all.length);
+  panel.hidden = battle.thoughtCollapsed;
+  toggle.hidden = !battle.thoughtCollapsed;
+  const b = battle.bubble;
+  if (b && (b.stage === 'thinking' || b.stage === 'planning')) {
+    const idx = g.players.findIndex((p) => p.id === b.seatId);
+    const stageText = b.stage === 'planning' ? '🎯 准备决策' : '💭 正在思考';
+    const timer = b.deadlineAt ? ' · 剩余 ' + bubbleRemainingText(b.deadlineAt) : '';
+    liveBox.hidden = false;
+    liveBox.dataset.stage = b.stage;
+    liveBox.innerHTML =
+      '<div class="tp-live-head">' +
+      (idx >= 0 ? chip(idx) : '') +
+      '<b>' +
+      esc(fullLabel(b.seatId)) +
+      '</b><span class="tp-live-badge">' +
+      stageText +
+      '<span class="tp-live-timer">' +
+      esc(timer) +
+      '</span></span></div>' +
+      (b.topic ? '<div class="tp-live-topic">' + esc(b.topic) + '</div>' : '') +
+      '<div class="tp-live-text">' +
+      esc(b.thought || '正在权衡现金、租金回报与对手站位…') +
+      '</div>' +
+      (b.nextPlan ? '<div class="tp-live-plan"><span class="tp-label">下一步准备</span>' + esc(b.nextPlan) + '</div>' : '');
+  } else {
+    liveBox.hidden = true;
+    liveBox.innerHTML = '';
+  }
+  const key = [
+    all.length,
+    all.at(-1)?.decisionId || '',
+    battle.thoughtFilter,
+    battle.tracked || '',
+    battle.highlightDecisionId || '',
+    battle.room?.matchId || battle.kind,
+  ].join('|');
+  if (!force && key === battle.thoughtRenderKey) return;
+  battle.thoughtRenderKey = key;
+  for (const btnEl of panel.querySelectorAll('[data-tf]')) {
+    btnEl.setAttribute('aria-pressed', String(btnEl.dataset.tf === battle.thoughtFilter));
+  }
+  const filtered = all.filter((e) => {
+    if (battle.thoughtFilter === 'ai') return e.data?.source === 'external-agent' || e.data?.source === 'fallback';
+    if (battle.thoughtFilter === 'focus') return battle.tracked ? e.player === battle.tracked : e.player === battle.focus;
+    return true;
+  });
+  if (!filtered.length) {
+    feed.innerHTML =
+      '<div class="tp-empty">' +
+      (battle.thoughtFilter === 'ai'
+        ? '暂无外部 Agent 决策记录，轮到 Agent 时会在此实时展示完整思考过程。'
+        : battle.thoughtFilter === 'focus'
+          ? '当前追踪对象尚无决策记录（点左下角 ☆ 可锁定任意商号）。'
+          : '对局开始后，每一手的完整思考过程、拟定计划与最终决策都会实时记录在这里。') +
+      '</div>';
+    return;
+  }
+  feed.innerHTML = filtered
+    .slice()
+    .reverse()
+    .map((e) => {
+      const idx = g.players.findIndex((p) => p.id === e.player);
+      const d = e.data || {};
+      const isAI = d.source === 'external-agent';
+      const isFallback = d.source === 'fallback';
+      const srcTag = isAI
+        ? '<em class="agent-tag">AI</em>'
+        : isFallback
+          ? '<em class="agent-tag open">超时</em>'
+          : '';
+      const actCls = isFallback ? 'fallback' : e.type === 'pass' ? 'pass' : '';
+      const fullThought = d.thought || d.reason || '本手未附带文字思考。';
+      const plan = d.nextPlan || '';
+      const selected = battle.highlightDecisionId && e.decisionId === battle.highlightDecisionId;
+      return (
+        '<article class="tp-card' +
+        (isAI ? ' ai' : '') +
+        (selected ? ' selected' : '') +
+        '" data-dec="' +
+        esc(e.decisionId || '') +
+        '">' +
+        '<div class="tp-card-head">' +
+        (idx >= 0 ? chip(idx) : '') +
+        srcTag +
+        '<b>' +
+        esc(displayName(e.player)) +
+        '</b><span>第 ' +
+        e.round +
+        ' 轮</span><span class="tp-act ' +
+        actCls +
+        '">' +
+        esc(actionSummaryLabel(g, e)) +
+        '</span></div>' +
+        '<div class="tp-thought"><span class="tp-label">思考过程</span>' +
+        esc(fullThought) +
+        '</div>' +
+        (plan ? '<div class="tp-plan"><span class="tp-label">拟定决策</span>' + esc(plan) + '</div>' : '') +
+        '<div class="tp-result"><span class="tp-label">决策完毕</span>' +
+        esc(e.text) +
+        (d.reason && d.thought && d.thought !== d.reason ? '（摘要：' + esc(d.reason) + '）' : '') +
+        '</div></article>'
+      );
+    })
+    .join('');
+}
+function focusThoughtPanel(decisionId) {
+  battle.thoughtCollapsed = false;
+  battle.highlightDecisionId = decisionId || null;
+  renderThoughtPanel(true);
+  if (decisionId) {
+    const card = $('thoughtFeed')?.querySelector('[data-dec="' + CSS.escape(decisionId) + '"]');
+    if (card) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    else if ($('thoughtLive') && !$('thoughtLive').hidden) $('thoughtLive').scrollTop = 0;
+  }
+}
+setInterval(() => {
+  const b = battle.bubble;
+  if (!b || b.stage === 'decided' || !b.deadlineAt) return;
+  const txt = bubbleRemainingText(b.deadlineAt);
+  const t1 = $('thoughtBubble')?.querySelector('.tb-timer');
+  if (t1) t1.textContent = txt;
+  const t2 = $('thoughtLive')?.querySelector('.tp-live-timer');
+  if (t2) t2.textContent = ' · 剩余 ' + txt;
+}, 1000);
 function refresh() {
   if (voyage) clearShopTip();
   const g = battle.game,
@@ -214,6 +456,7 @@ function refresh() {
   if (battle.tracked) $('roster').scrollTop = 0;
   else if (active && g.players.length > 5) $('roster').scrollTop = active.offsetTop - $('roster').offsetTop - 62;
   renderTrackBar();
+  renderThoughtPanel();
   $('ledger').innerHTML = '商号账本 <span>现金 · 元 ›</span>';
   $('speed').textContent = battle.speed + '×';
   $('speed').disabled = live;
@@ -273,7 +516,11 @@ function resetBoard(g, kind, room = null, { preserveUrl = false, replayData = nu
     running: false,
     busy: false,
     pending: false,
+    bubble: null,
+    highlightDecisionId: null,
+    thoughtRenderKey: '',
   });
+  if ($('thoughtBubble')) $('thoughtBubble').hidden = true;
   if (!room && !preserveUrl && location.protocol !== 'file:' && location.search)
     history.replaceState(null, '', location.pathname);
   if (paused) pause();
@@ -322,6 +569,8 @@ function extractReplayActions(events) {
       source: e.data.source,
       model: e.data.model || null,
       reason: e.data.reason || '',
+      thought: e.data.thought || '',
+      nextPlan: e.data.nextPlan || '',
     });
   }
   return actions;
@@ -656,10 +905,48 @@ async function oneHand() {
     const mark = g.events.length;
     CityGame.roll(g);
     const roll = g.events.slice(mark).find((e) => e.type === 'roll');
-    if (roll) await travel(roll, battle.speed);
+    if (roll) {
+      clearThoughtBubble();
+      await travel(roll, battle.speed);
+    }
     if (g.pending) {
+      const pendingOffer = { ...g.pending };
+      const topic = offerContextLine(g, pendingOffer);
+      const isManual = battle.kind === 'manual' && g.players[0]?.id === pendingOffer.player;
+      if (!isManual && !document.hidden && !$('sheet').open) {
+        setThoughtBubble({
+          seatId: pendingOffer.player,
+          stage: 'thinking',
+          topic,
+          thought: '正在分析当前现金、铺位租金回报、货单进度与对手站位…',
+          decisionId: pendingOffer.id,
+        });
+      }
       const choice = await decide(g);
+      if (!isManual && battle.speed <= 2 && !document.hidden && !$('sheet').open) {
+        await waitFor(Math.round(900 / battle.speed));
+        setThoughtBubble({
+          seatId: pendingOffer.player,
+          stage: 'planning',
+          topic,
+          thought: choice.thought || choice.reason || '已权衡风险与收益，准备落子。',
+          nextPlan: choice.nextPlan || '',
+          decisionId: pendingOffer.id,
+        });
+        await waitFor(Math.round(1150 / battle.speed));
+      }
       if (!CityGame.applyDecision(g, choice.action, choice)) throw Error('无效指令 ' + choice.action);
+      const decEv = g.events.slice(mark).findLast((e) => DECISION_TYPES.has(e.type) && e.data?.source);
+      if (decEv && !document.hidden && !$('sheet').open) {
+        setThoughtBubble({
+          seatId: decEv.player,
+          stage: 'decided',
+          topic,
+          thought: decEv.data.reason || decEv.data.thought || decEv.text,
+          nextPlan: actionSummaryLabel(g, decEv),
+          decisionId: decEv.decisionId,
+        });
+      }
     }
     await present(g.events.slice(mark), battle.speed);
   } catch (error) {
@@ -961,7 +1248,11 @@ function journal(id = null, onlyAI = false) {
             '</small><p>' +
             esc(e.text) +
             '</p>' +
-            (e.data?.source && e.data.reason ? '<em>' + esc(e.data.reason) + '</em>' : '') +
+            (e.data?.thought
+              ? '<em style="white-space:pre-wrap">' + esc(e.data.thought) + '</em>'
+              : e.data?.source && e.data.reason
+                ? '<em>' + esc(e.data.reason) + '</em>'
+                : '') +
             '</div>',
         )
         .join('') || '<p>目前没有这类记录。</p>'),

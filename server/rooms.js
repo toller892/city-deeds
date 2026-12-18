@@ -34,6 +34,17 @@ function displayText(value, max) {
   return typeof value === "string" ? value.replace(/[\p{C}]/gu, " ").replace(/\s+/g, " ").trim().slice(0, max) : "";
 }
 
+function displayMultilineText(value, max) {
+  if (typeof value !== "string") return "";
+  return value
+    .replace(/\r\n?/g, "\n")
+    .replace(/[^\S\n]+/g, " ")
+    .replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
+    .slice(0, max);
+}
+
 function readStore(dataFile) {
   if (!dataFile) return {};
   try {
@@ -226,7 +237,14 @@ function createRooms({ gameApi: CityGame = defaultGame, dataFile, turnTimeoutMs 
     const exposedEvents = offset > 0 ? events.slice(offset) : events;
     return {
       ...summarizeRoom(room), revision,
-      waiting: waiting && { seatId: waiting.seatId, decisionId: waiting.decisionId, deadlineAt: waiting.deadlineAt },
+      waiting: waiting && {
+        seatId: waiting.seatId,
+        decisionId: waiting.decisionId,
+        deadlineAt: waiting.deadlineAt,
+        remainingMs: Math.max(0, waiting.deadlineAt - clock()),
+        ...(waiting.liveThought ? { liveThought: waiting.liveThought } : {}),
+        ...(waiting.thoughtLog?.length ? { thoughtLog: waiting.thoughtLog } : {}),
+      },
       eventOffset: offset,
       totalEvents,
       game: { ...snapshot, events: exposedEvents, seed: game.phase === "finished" ? game.seed : null },
@@ -487,7 +505,44 @@ function createRooms({ gameApi: CityGame = defaultGame, dataFile, turnTimeoutMs 
     if (room.game.phase === "finished") room.status = "finished";
   }
 
-  function submitAction({ matchId, decisionId, requestId, action, reason, sellTile } = {}, key) {
+  function reportThought({ matchId, decisionId, stage = "thinking", thought, nextPlan } = {}, key) {
+    const current = find(matchId);
+    const seat = seatFor(current, key);
+    if (!seat.agentName) throw new GameError(409, "join_required", "请先使用 join_match 入座。");
+    const waiting = current.waiting;
+    if (!waiting || waiting.seatId !== seat.seatId || clock() >= waiting.deadlineAt) {
+      throw new GameError(409, "decision_unavailable", "当前未轮到你的席位，或该决策已超时关闭。");
+    }
+    if (decisionId && waiting.decisionId !== decisionId) {
+      throw new GameError(409, "decision_unavailable", "指定的 decisionId 与当前回合不匹配。");
+    }
+    const cleanThought = displayMultilineText(thought, 4000);
+    if (!cleanThought) throw new GameError(400, "invalid_thought", "请提供正在思考的内容。");
+    const cleanStage = stage === "planning" ? "planning" : "thinking";
+    const cleanPlan = displayText(nextPlan, 240);
+    const room = structuredClone(current);
+    const seq = (room.waiting.liveThought?.seq || 0) + 1;
+    const entry = {
+      stage: cleanStage,
+      thought: cleanThought,
+      ...(cleanPlan ? { nextPlan: cleanPlan } : {}),
+      updatedAt: clock(),
+      seq,
+    };
+    room.waiting.liveThought = entry;
+    room.waiting.thoughtLog = [...(room.waiting.thoughtLog || []).slice(-11), entry];
+    save(room);
+    return {
+      status: "recorded",
+      matchId,
+      seatId: seat.seatId,
+      decisionId: room.waiting.decisionId,
+      stage: cleanStage,
+      seq,
+    };
+  }
+
+  function submitAction({ matchId, decisionId, requestId, action, reason, thought, nextPlan, sellTile } = {}, key) {
     const current = find(matchId);
     const seat = seatFor(current, key);
     if (!seat.agentName) throw new GameError(409, "join_required", "请先使用 join_match 入座。");
@@ -507,9 +562,13 @@ function createRooms({ gameApi: CityGame = defaultGame, dataFile, turnTimeoutMs 
       throw new GameError(409, "decision_unavailable", "这一手已关闭，或当前未轮到你的席位。");
     }
     const room = structuredClone(current);
-    const note = displayText(reason, 180);
+    const note = displayText(reason, 400);
+    const directThought = displayMultilineText(thought, 4000);
+    const loggedThought = (current.waiting?.thoughtLog || []).map(item => item.thought).filter(Boolean).join("\n");
+    const fullThought = directThought || loggedThought || (note.length > 0 ? note : "");
+    const planText = displayText(nextPlan, 240) || current.waiting?.liveThought?.nextPlan || "";
     if (!room.game.pending.choices.includes(action) || !CityGame.applyDecision(room.game, action, {
-      source: "external-agent", model: seat.agentName, reason: note, requestId, sellTile,
+      source: "external-agent", model: seat.agentName, reason: note, thought: fullThought, nextPlan: planText, requestId, sellTile,
     })) {
       if (!room.waiting.rejected) {
         room.waiting.rejected = true;
@@ -581,7 +640,7 @@ function createRooms({ gameApi: CityGame = defaultGame, dataFile, turnTimeoutMs 
 
   return {
     createMatch, publicState, startMatch, closeMatch, createOpenMatch, updateOpenMatch, startOpenMatch, closeOpenMatch,
-    listMatches, matchSummary, joinMatch, getTurn, waitForTurn, submitAction, tick, close,
+    listMatches, matchSummary, joinMatch, getTurn, waitForTurn, reportThought, submitAction, tick, close,
   };
 }
 

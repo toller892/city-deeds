@@ -473,6 +473,40 @@ let last = 0,
   total = 0,
   checks = 0,
   pausedDirty = true;
+const bubbleWorldPos = new T.Vector3();
+function updateThoughtBubblePos() {
+  const el = $('thoughtBubble');
+  if (!el) return;
+  const b = battle?.bubble;
+  if (!b || hidden || $('sheet')?.open || $('arcade')?.open) {
+    el.hidden = true;
+    return;
+  }
+  const p = agentModels.find((m) => m.seat === b.seatId);
+  if (!p || !p.root.visible) {
+    el.hidden = true;
+    return;
+  }
+  const headY = p.trackTag?.visible ? 3.55 : 2.85;
+  bubbleWorldPos.set(p.root.position.x, p.root.position.y + headY * p.root.scale.y, p.root.position.z);
+  bubbleWorldPos.project(camera);
+  if (bubbleWorldPos.z > 1) {
+    el.hidden = true;
+    return;
+  }
+  el.hidden = false;
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  let px = (bubbleWorldPos.x * 0.5 + 0.5) * vw;
+  let py = (-bubbleWorldPos.y * 0.5 + 0.5) * vh - 16;
+  const panel = $('thoughtPanel');
+  const panelRightReserve = panel && !panel.hidden ? panel.offsetWidth + 28 : 20;
+  const halfW = Math.max(125, (el.offsetWidth || 260) / 2);
+  const bh = Math.max(110, el.offsetHeight || 130);
+  px = Math.max(halfW + 14, Math.min(vw - panelRightReserve - halfW, px));
+  py = Math.max(bh + 96, Math.min(vh - 148, py));
+  el.style.transform = 'translate3d(' + Math.round(px) + 'px,' + Math.round(py) + 'px,0) translate(-50%,-100%)';
+}
 function update(dt) {
   let delta = paused ? 0 : dt;
   clock += delta;
@@ -494,6 +528,7 @@ function update(dt) {
   decorate(clock, delta);
   if (voyage) stageLife(clock, delta);
   place(dt);
+  updateThoughtBubblePos();
   mirrorAge += dt;
   paint(clock, paused || !!grip || transition < 1 || mode === 'follow' || mode === 'director');
 }

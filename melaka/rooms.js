@@ -98,7 +98,9 @@ function buildAgentInvitePrompt(id) {
     id +
     '", agentName="<填你的公开昵称>") 入座并牢记返回的 seatKey（无需自定义请求头），然后立即进入静默死循环调用 get_turn(matchId="' +
     id +
-    '", seatKey=..., waitMs=35000)（若遇超时则改用 20000），只要返回 waiting 就绝不停止或提问，继续循环；返回 decision 时 10 秒内调用 submit_action（每次生成唯一 requestId，仅 sell/sell_buy/sell_upgrade 传 sellTile），直到 status="finished" 再汇报排名和复盘。'
+    '", seatKey=..., waitMs=35000)（若遇超时则改用 20000），只要返回 waiting 就绝不停止或提问，继续循环；返回 decision 时，先可选调用 report_thought(matchId="' +
+    id +
+    '", seatKey=..., decisionId=..., stage="planning", thought="你正在权衡的局势要点", nextPlan="你准备做的下一步决策") 让棋子头顶实时冒出思考气泡，再在时限内调用 submit_action（每次生成唯一 requestId，仅 sell/sell_buy/sell_upgrade 传 sellTile，并附上简洁 reason、完整思考过程 thought 与 nextPlan），直到 status="finished" 再汇报排名和复盘。'
   );
 }
 async function lobbyList() {
@@ -532,6 +534,63 @@ function roomNote(r) {
     waiting ? '等待 ' + waiting.agentName + ' 决策。' : suffix,
   );
 }
+function showWaitingBubble(r) {
+  const w = r?.waiting,
+    offer = r?.game?.pending;
+  if (!w || !offer) return;
+  const g = r.game;
+  const live = w.liveThought;
+  const seatPlayer = g.players.find((p) => p.id === w.seatId);
+  const tile = g.tiles[offer.tile];
+  const topic = offerContextLine(g, offer);
+  let fallbackThought = '正在评估当前局面、现金余额与对手威胁…';
+  if (seatPlayer) {
+    if (offer.kind === 'buy' || offer.kind === 'upgrade') {
+      fallbackThought =
+        '当前现金 ' +
+        seatPlayer.cash +
+        ' 元，正在权衡是否花 ' +
+        offer.cost +
+        ' 元' +
+        (offer.kind === 'upgrade' ? '扩建' : '买下') +
+        '「' +
+        (tile?.name || '该铺位') +
+        '」（预期租金 ' +
+        (offer.rentAfter ?? offer.rent ?? 0) +
+        ' 元）。';
+    } else if (offer.kind === 'manage') {
+      fallbackThought =
+        '当前现金 ' +
+        seatPlayer.cash +
+        ' 元，持有 ' +
+        (offer.portfolio?.length || 0) +
+        ' 间店铺，正在评估是否主动卖铺回笼资金。';
+    } else if (CityGame.arcades[offer.kind]) {
+      fallbackThought =
+        '当前现金 ' + seatPlayer.cash + ' 元，正在盘算「' + CityGame.arcades[offer.kind] + '」最优方案。';
+    }
+  }
+  const deadlineAt = w.remainingMs != null ? Date.now() + w.remainingMs : w.deadlineAt;
+  battle.focus = w.seatId;
+  if (voyage && !isTrackedLocked() && seatPlayer) enterDistrict(districtOf(seatPlayer.position), true);
+  setThoughtBubble({
+    seatId: w.seatId,
+    stage: live?.stage === 'planning' ? 'planning' : 'thinking',
+    topic,
+    thought: live?.thought || fallbackThought,
+    nextPlan: live?.nextPlan || '',
+    deadlineAt,
+    decisionId: w.decisionId,
+  });
+}
+function splitTurnChunks(events) {
+  const chunks = [];
+  for (const ev of events || []) {
+    if (ev.type === 'roll' || !chunks.length) chunks.push([ev]);
+    else chunks.at(-1).push(ev);
+  }
+  return chunks;
+}
 function watch(snapshot, initialTrack) {
   const urlTrack = new URLSearchParams(location.search).get('track');
   let savedTrack = null;
@@ -547,11 +606,73 @@ function watch(snapshot, initialTrack) {
     history.replaceState(null, '', snapshot.watchPath);
   }
   roomNote(snapshot);
+  if (snapshot.waiting && snapshot.game.pending) showWaitingBubble(snapshot);
   let failures = 0;
+  async function playTurnChunk(chunk, r, prevBubble) {
+    if (token !== battle.epoch) return;
+    const roll = chunk.find((e) => e.type === 'roll');
+    const offerEv = chunk.find((e) => e.type === 'offer');
+    const decEv = chunk.findLast((e) => DECISION_TYPES.has(e.type) && e.data?.source);
+    const quiet = document.hidden || $('sheet').open || $('arcade').open;
+    if (roll && !quiet) {
+      clearThoughtBubble();
+      await travel(roll, 1.35);
+      if (token !== battle.epoch) return;
+    }
+    if (decEv && !quiet) {
+      const topic = offerEv
+        ? offerContextLine(r.game, { ...offerEv.data, tile: offerEv.data?.tile ?? decEv.data?.tile })
+        : offerContextLine(r.game, {
+            kind: decEv.data?.kind || decEv.type,
+            tile: decEv.data?.tile,
+            cost: decEv.data?.cost,
+          });
+      const alreadyWatched = prevBubble && prevBubble.decisionId === decEv.decisionId;
+      const alreadyPlanned = alreadyWatched && prevBubble.stage === 'planning';
+      if (!alreadyWatched) {
+        setThoughtBubble({
+          seatId: decEv.player,
+          stage: 'thinking',
+          topic,
+          thought: '正在盘算当前现金、铺位租金回报与对手位置…',
+          decisionId: decEv.decisionId,
+        });
+        await waitFor(1050);
+        if (token !== battle.epoch) return;
+      }
+      if (!alreadyPlanned) {
+        setThoughtBubble({
+          seatId: decEv.player,
+          stage: 'planning',
+          topic,
+          thought: decEv.data.thought || decEv.data.reason || '已权衡风险与收益，准备落子。',
+          nextPlan: inferNextPlan(r.game, decEv),
+          decisionId: decEv.decisionId,
+        });
+        await waitFor(alreadyWatched ? 1200 : 1450);
+        if (token !== battle.epoch) return;
+      }
+      setThoughtBubble({
+        seatId: decEv.player,
+        stage: 'decided',
+        topic,
+        thought: decEv.data.reason || decEv.data.thought || decEv.text,
+        nextPlan: actionSummaryLabel(r.game, decEv),
+        decisionId: decEv.decisionId,
+      });
+    }
+    if (quiet) settle(r.game, false);
+    else {
+      await present(chunk, 1.35);
+      if (token !== battle.epoch) return;
+      if (decEv && r.status === 'running' && !r.waiting) await waitFor(750);
+    }
+  }
   async function poll() {
     if (token !== battle.epoch) return;
     try {
       const knownEvents = battle.game.events.length;
+      const prevBubble = battle.bubble ? { ...battle.bubble } : null;
       const r = await getSnapshot(snapshot.matchId, knownEvents);
       if (token !== battle.epoch) return;
       failures = 0;
@@ -577,12 +698,38 @@ function watch(snapshot, initialTrack) {
           roomNote(r);
           return;
         }
-        const roll = fresh.findLast((e) => e.type === 'roll');
-        if (roll && !document.hidden && !$('sheet').open) await travel(roll, 3);
-        if (token !== battle.epoch) return;
-        if (fresh.length && r.status !== 'closed' && !r.waiting && r.status !== 'lobby') {
-          if (document.hidden || $('sheet').open || $('arcade').open) settle(r.game, false);
-          else await present(fresh, 2);
+        if (fresh.length && r.status !== 'closed' && r.status !== 'lobby') {
+          const chunks = splitTurnChunks(fresh);
+          const toPlay = chunks.length > 2 ? chunks.slice(-2) : chunks;
+          if (chunks.length > 2) settle(r.game, false);
+          for (let i = 0; i < toPlay.length; i++) {
+            const chunk = toPlay[i];
+            const isLast = i === toPlay.length - 1;
+            const hasDecision = chunk.some((e) => DECISION_TYPES.has(e.type) && e.data?.source);
+            if (isLast && r.waiting && !hasDecision) {
+              const roll = chunk.find((e) => e.type === 'roll');
+              if (roll && !document.hidden && !$('sheet').open) {
+                clearThoughtBubble();
+                await travel(roll, 1.35);
+                if (token !== battle.epoch) return;
+              }
+              settle(r.game, false);
+              roomNote(r);
+              showWaitingBubble(r);
+            } else {
+              await playTurnChunk(chunk, r, i === 0 ? prevBubble : null);
+              if (token !== battle.epoch) return;
+            }
+          }
+          if (r.waiting && r.game.pending && battle.bubble?.decisionId !== r.waiting.decisionId) {
+            settle(r.game, false);
+            roomNote(r);
+            showWaitingBubble(r);
+          }
+        } else if (r.waiting && r.game.pending) {
+          settle(r.game, false);
+          roomNote(r);
+          showWaitingBubble(r);
         } else {
           settle(r.game, false);
           roomNote(r);
@@ -592,8 +739,8 @@ function watch(snapshot, initialTrack) {
       failures++;
       if (token === battle.epoch) report(lobbyLabel, '重连中（第 ' + failures + ' 次）', e.message);
     }
-    const delayMs = failures ? Math.min(8000, 1200 * failures) : document.hidden ? 2500 : 1000;
+    const delayMs = failures ? Math.min(8000, 1200 * failures) : document.hidden ? 2500 : 900;
     if (token === battle.epoch && !['finished', 'closed'].includes(battle.room.status)) setTimeout(poll, delayMs);
   }
-  if (!['finished', 'closed'].includes(snapshot.status)) setTimeout(poll, 1000);
+  if (!['finished', 'closed'].includes(snapshot.status)) setTimeout(poll, 900);
 }

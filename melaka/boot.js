@@ -41,6 +41,36 @@ $('lobby').onclick = () => lobbyList();
 $('dismiss').onclick = () => $('sheet').close();
 $('ledger').onclick = () => ledger();
 $('journal').onclick = () => journal();
+if ($('thoughtBubble')) {
+  const openThought = () => focusThoughtPanel(battle.bubble?.decisionId || null);
+  $('thoughtBubble').onclick = openThought;
+  $('thoughtBubble').onkeydown = (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      openThought();
+    }
+  };
+}
+if ($('thoughtToggle'))
+  $('thoughtToggle').onclick = () => {
+    battle.thoughtCollapsed = false;
+    renderThoughtPanel(true);
+    pausedDirty = true;
+  };
+if ($('thoughtClose'))
+  $('thoughtClose').onclick = () => {
+    battle.thoughtCollapsed = true;
+    renderThoughtPanel(true);
+    pausedDirty = true;
+  };
+if ($('thoughtPanel'))
+  $('thoughtPanel').onclick = (e) => {
+    const tf = e.target.closest('[data-tf]')?.dataset.tf;
+    if (tf) {
+      battle.thoughtFilter = tf;
+      renderThoughtPanel(true);
+    }
+  };
 $('roster').onclick = (e) => {
   const pin = e.target.closest('[data-track]');
   if (pin) return setTracked(pin.dataset.track, { toggle: true });

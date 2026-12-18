@@ -608,6 +608,8 @@
         ...(sale ? { sale, proceeds: sale.salePrice, sellTile: sale.tile } : {}) } : {}),
       source: meta?.source ?? 'local', model: meta?.model ?? null,
       reason: meta?.reason ?? '', requestId: meta?.requestId ?? null,
+      ...(meta?.thought ? { thought: meta.thought } : {}),
+      ...(meta?.nextPlan ? { nextPlan: meta.nextPlan } : {}),
     }, offer.id);
     if (investing) gainCargo(state, player, tile.good, tile.name + '进货契约');
     endTurn(state);
@@ -716,6 +718,8 @@
       ...score, delta, balance: player.cash, amount: Math.abs(delta),
       ...(delta < 0 ? { paid: -delta } : {}), source: meta?.source ?? 'local',
       model: meta?.model ?? null, requestId: meta?.requestId ?? null, reason: meta?.reason ?? '',
+      ...(meta?.thought ? { thought: meta.thought } : {}),
+      ...(meta?.nextPlan ? { nextPlan: meta.nextPlan } : {}),
     }, offer.id);
     endTurn(state);
     return true;
@@ -724,27 +728,76 @@
   function localDecision(state, strategy = 'steady') {
     const offer = state.pending;
     if (state.phase !== 'decision' || !offer) return { action: 'pass', reason: '当前没有待决策地块。' };
+    const player = playerById(state, offer.player);
     if (offer.kind === 'boat' || offer.kind === 'tea') {
       const entries = Object.keys(offer.plans);
       const action = entries.sort((a, b) => scoreArcade(offer, b).delta - scoreArcade(offer, a).delta)[0];
-      return { action, reason: offer.kind === 'boat' ? '把六桨分给三段水流，尽量不缺桨。' : '选出能满足最多客人的茶奶比例。' };
+      const chosen = offer.plans[action];
+      const isBoat = offer.kind === 'boat';
+      const thought = isBoat
+        ? `当前现金 ${player.cash} 元，三段水流需要 ${offer.challenge.current.join('/')} 桨。逐套比对六桨分配后，「${chosen.label}」(${chosen.strokes.join('/')}) 缺口最小、期望收益最高。`
+        : `当前现金 ${player.cash} 元，三位客人的茶奶订单为 ${offer.challenge.orders.map((o) => o.join('∶')).join('、')}。核对比例后，「${chosen.label}」(${chosen.mix.join('∶')}) 能满足最多客人。`;
+      return {
+        action,
+        reason: isBoat ? '把六桨分给三段水流，尽量不缺桨。' : '选出能满足最多客人的茶奶比例。',
+        thought,
+        nextPlan: `准备在「${arcades[offer.kind]}」选择「${chosen.label}」`,
+      };
     }
     if (offer.kind === 'drum') {
-      const cash = playerById(state, offer.player).cash;
-      if (cash < 80 || (strategy === 'cash' && cash < 280)) return { action: 'pass', reason: '留钱周转，跳过鼓赛。' };
-      if (state.weather.kind !== 'rain' && (strategy === 'expand' || state.weather.kind === 'lantern')) {
-        return { action: 'drum_rush', reason: '趁天气好，强攻争取三连击。' };
+      const cash = player.cash;
+      const weatherLabel = { rain: '季风暴雨', clear: '晴朗', lantern: '夜市灯会' }[state.weather.kind] || state.weather.kind;
+      if (cash < 80 || (strategy === 'cash' && cash < 280)) {
+        return {
+          action: 'pass',
+          reason: '留钱周转，跳过鼓赛。',
+          thought: `当前现金仅 ${cash} 元（天气：${weatherLabel}），优先防范后续租金与港务支出，不冒鼓赛扣款风险。`,
+          nextPlan: '准备跳过「南洋鼓王」，保住现金流',
+        };
       }
-      return { action: 'drum_steady', reason: '稳打提高命中率，最多损失 15 元。' };
+      if (state.weather.kind !== 'rain' && (strategy === 'expand' || state.weather.kind === 'lantern')) {
+        return {
+          action: 'drum_rush',
+          reason: '趁天气好，强攻争取三连击。',
+          thought: `当前现金 ${cash} 元，天气为「${weatherLabel}」，强攻命中率与上限收益（最高 +100 元）占优，承受 30 元回撤毫无压力。`,
+          nextPlan: '准备选择「强攻」，搏取高额奖金',
+        };
+      }
+      return {
+        action: 'drum_steady',
+        reason: '稳打提高命中率，最多损失 15 元。',
+        thought: `当前现金 ${cash} 元，天气为「${weatherLabel}」。对比强攻与稳打，稳打三鼓命中率更稳健且最大回撤仅 15 元。`,
+        nextPlan: '准备选择「稳打」，稳健赚取鼓赛收益',
+      };
     }
     if (world.market) {
-      return world.market.decide({ ...offer, good: state.tiles[offer.tile].good },
-        playerById(state, offer.player), state.players, strategy, state.tiles.length);
+      const tile = state.tiles[offer.tile];
+      return world.market.decide(
+        { ...offer, good: tile.good, name: tile.name },
+        player,
+        state.players,
+        strategy,
+        state.tiles.length,
+      );
     }
+    const tile = state.tiles[offer.tile];
     const reserve = strategy === 'expand' ? 0 : strategy === 'cash' ? 280 : 120;
-    const remaining = playerById(state, offer.player).cash - offer.cost;
-    if (remaining < reserve) return { action: 'pass', reason: `保留 ${reserve} 元周转金。` };
-    return { action: offer.kind, reason: `成交后仍有 ${remaining} 元现金，可承担本次投入。` };
+    const remaining = player.cash - offer.cost;
+    if (remaining < reserve) {
+      return {
+        action: 'pass',
+        reason: `保留 ${reserve} 元周转金。`,
+        thought: `评估「${tile.name}」需投入 ${offer.cost} 元，当前现金 ${player.cash} 元，成交后仅剩 ${remaining} 元，低于安全储备线 ${reserve} 元。`,
+        nextPlan: `准备跳过「${tile.name}」，保住周转现金`,
+      };
+    }
+    const actText = offer.kind === 'upgrade' ? '扩建' : '买下';
+    return {
+      action: offer.kind,
+      reason: `成交后仍有 ${remaining} 元现金，可承担本次投入。`,
+      thought: `评估「${tile.name}」需投入 ${offer.cost} 元，当前现金 ${player.cash} 元，成交后仍留有 ${remaining} 元（高于储备线 ${reserve} 元），可扩大租金收入。`,
+      nextPlan: `准备花 ${offer.cost} 元${actText}「${tile.name}」`,
+    };
   }
 
   const rules = {

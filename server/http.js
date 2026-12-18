@@ -10,7 +10,7 @@ const { z } = require("zod");
 const { createRooms, GameError } = require("./rooms.js");
 const { handleMcp } = require("./mcp.js");
 
-const bodyLimit = 32 * 1024;
+const bodyLimit = 64 * 1024;
 const createInput = z.strictObject({
   roomName: z.string().trim().min(1).max(48).optional(),
   hostName: z.string().trim().min(1).max(48).optional(),
@@ -205,11 +205,13 @@ if (require.main === module) {
   const host = env.HOST || "127.0.0.1";
   const port = Number(env.PORT ?? 8080);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Invalid PORT");
+  const parsedTick = env.MONSOON_TICK_MS ? Number(env.MONSOON_TICK_MS) : 6800;
+  const tickMs = Number.isFinite(parsedTick) ? Math.max(200, Math.min(30000, Math.round(parsedTick))) : 6800;
   const server = createServer({
     rooms, publicOrigin: env.MONSOON_PUBLIC_ORIGIN, trustPublishProxy,
     indexPath: path.join(__dirname, "..", "melaka", "atlas.html"),
     soundtrack: require("../melaka/score.cjs"),
-    tickMs: 3200,
+    tickMs,
   });
   server.listen(port, host, () => console.log("Monsoon game server listening on port " + server.address().port));
 }

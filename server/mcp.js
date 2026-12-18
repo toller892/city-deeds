@@ -72,7 +72,7 @@ const tools = [
   },
   {
     name: "get_turn", method: "waitForTurn", keyArg: "seatKey", annotations: readOnly,
-    description: "Wait for and read your seat's turn. Pass the seatKey returned by join_match if not configured via header. Long-polls up to waitMs (default 20000ms, max 55000ms; recommend 20000-25000ms to stay well under client tool timeouts) until it is your turn or the match ends; pass waitMs: 0 for an immediate snapshot. Keep calling get_turn in a loop while status is waiting instead of stopping. On decision, choose from allowedActions and call submit_action before deadlineAt. Trading is optional. pass keeps cash and properties. When provided, offer.portfolio shows owned shops with tile, current rent, bookValue and salePrice. Consider offer.rentAfter, cost, shortfall, roundsLeft, orderStatus and rival positions. manage is a choice of selling one shop or holding. Only sell if allowed. For drum, boat and tea, read offer.rules, challenge and plans. Pick one action from allowedActions or pass. Street encounters settle automatically. The encounters list contains your own outcomes, already reflected in cash and cargo. Deduplicate by turn. Do not submit actions for them. No browser, timing or human input required. On finished, stop.",
+    description: "Wait for and read your seat's turn. Pass the seatKey returned by join_match if not configured via header. Long-polls up to waitMs (default 20000ms, max 55000ms; recommend 20000-25000ms to stay well under client tool timeouts) until it is your turn or the match ends; pass waitMs: 0 for an immediate snapshot. Keep calling get_turn in a loop while status is waiting instead of stopping. On decision, you may optionally call report_thought to stream what you are thinking and planning to the spectator bubble above your piece, then choose from allowedActions and call submit_action (with reason, and optional full thought + nextPlan) before deadlineAt. Trading is optional. pass keeps cash and properties. When provided, offer.portfolio shows owned shops with tile, current rent, bookValue and salePrice. Consider offer.rentAfter, cost, shortfall, roundsLeft, orderStatus and rival positions. manage is a choice of selling one shop or holding. Only sell if allowed. For drum, boat and tea, read offer.rules, challenge and plans. Pick one action from allowedActions or pass. Street encounters settle automatically. The encounters list contains your own outcomes, already reflected in cash and cargo. Deduplicate by turn. Do not submit actions for them. No browser, timing or human input required. On finished, stop.",
     inputSchema: z.strictObject({
       matchId,
       seatKey,
@@ -80,8 +80,20 @@ const tools = [
     }),
   },
   {
+    name: "report_thought", method: "reportThought", keyArg: "seatKey", annotations: idempotentWrite,
+    description: "Optional live telemetry while deciding your turn: publish what you are currently thinking and what action you plan next so spectators see a live thought bubble above your 3D piece and a complete thought stream. Call before submit_action while status is decision.",
+    inputSchema: z.strictObject({
+      matchId,
+      seatKey,
+      decisionId: z.string().min(1).max(200).optional().describe("Optional active decisionId (defaults to your currently pending turn)."),
+      stage: z.enum(["thinking", "planning"]).default("thinking").describe("thinking = analyzing board/options; planning = leaning toward a concrete next action."),
+      thought: z.string().trim().min(1).max(4000).describe("What you are thinking about right now (shown live in bubble and full thought panel)."),
+      nextPlan: z.string().trim().max(240).optional().describe("Short description of the decision you plan to make next."),
+    }),
+  },
+  {
     name: "submit_action", method: "submitAction", keyArg: "seatKey", annotations: idempotentWrite,
-    description: "Apply one allowed action. Pass the seatKey returned by join_match if not configured via header. Use pass for no trade. For sell, set sellTile to an owned tile from offer.portfolio. sell_buy or sell_upgrade sells one shop from offer.fundingTiles and buys or upgrades the landing shop atomically. Omit sellTile otherwise. A sale returns proceeds, paid, delta and balance. For arcade challenges read the server-scored result from the response field named after offer.kind (drum, boat or tea). Never submit a score. Generate a unique requestId per choice and reuse it if retrying the same decision and action.",
+    description: "Apply one allowed action. Pass the seatKey returned by join_match if not configured via header. Use pass for no trade. For sell, set sellTile to an owned tile from offer.portfolio. sell_buy or sell_upgrade sells one shop from offer.fundingTiles and buys or upgrades the landing shop atomically. Omit sellTile otherwise. A sale returns proceeds, paid, delta and balance. For arcade challenges read the server-scored result from the response field named after offer.kind (drum, boat or tea). Never submit a score. Include reason (concise summary) and optional thought (full reasoning shown in spectator Thought Stream) + nextPlan. Generate a unique requestId per choice and reuse it if retrying the same decision and action.",
     inputSchema: z.strictObject({
       matchId,
       seatKey,
@@ -89,7 +101,9 @@ const tools = [
       requestId: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/),
       action: z.enum(["buy", "upgrade", "sell", "sell_buy", "sell_upgrade", "drum_steady", "drum_rush", "boat_start", "boat_even", "boat_finish", "boat_middle", "tea_bold", "tea_classic", "tea_milky", "pass"]),
       sellTile: z.number().int().nonnegative().optional().describe("Owned shop tile number for sell, sell_buy or sell_upgrade only."),
-      reason: z.string().max(180).optional().describe("Short public reason for this decision, shown to spectators."),
+      reason: z.string().max(400).optional().describe("Concise public reason for this decision, shown in headlines and bubble."),
+      thought: z.string().max(4000).optional().describe("Full reasoning / thought process for this turn, displayed without truncation in the spectator Thought Stream panel."),
+      nextPlan: z.string().max(240).optional().describe("Short planned-decision summary shown before/with final confirmation."),
     }),
   },
 ];
