@@ -609,3 +609,67 @@ test("report_thought streams live thinking stages and submit_action preserves fu
 
   await mcpCall("close_match", { matchId: created.matchId, hostKey: created.hostKey });
 });
+
+test("marathon round presets 128, 256, 512, and 1024 are supported across MCP and engine finishes cleanly", async t => {
+  const atlasGame = require("../melaka/atlas-map.js").game;
+  const rooms = createRooms({ gameApi: atlasGame });
+  const server = createServer({ rooms, indexPath: path.join(__dirname, "..", "melaka", "atlas.html") });
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  async function mcpCall(name, args) {
+    const response = await fetch(base + "/mcp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+    });
+    assert.equal(response.status, 200);
+    return (await response.json()).result;
+  }
+
+  const created = (await mcpCall("create_match", {
+    roomName: "千轮马拉松", hostName: "Tony", players: 6, agentSeats: 1, maxRounds: 128, seed: 842,
+  })).structuredContent;
+  assert.equal(created.maxRounds, 128);
+
+  for (const target of [256, 512, 1024]) {
+    const updated = (await mcpCall("update_match", {
+      matchId: created.matchId, hostKey: created.hostKey, maxRounds: target,
+    })).structuredContent;
+    assert.equal(updated.maxRounds, target);
+  }
+
+  // Values above 1024 are rejected by schema validation
+  const overRes = await fetch(base + "/mcp", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+    body: JSON.stringify({
+      jsonrpc: "2.0", id: 2, method: "tools/call",
+      params: { name: "update_match", arguments: { matchId: created.matchId, hostKey: created.hostKey, maxRounds: 1025 } },
+    }),
+  });
+  const overJson = await overRes.json();
+  assert.ok(overJson.error || overJson.result?.isError, "maxRounds > 1024 should be rejected");
+
+  await mcpCall("close_match", { matchId: created.matchId, hostKey: created.hostKey });
+
+  // Headless 1024-round simulation on the 80-tile atlas finishes cleanly with valid winner and standings
+  const g = atlasGame.create(842, 6, { maxRounds: 1024 });
+  assert.equal(g.maxRounds, 1024);
+  let guard = 0;
+  while (g.phase !== "finished" && guard < 10000) {
+    atlasGame.roll(g);
+    if (g.pending) {
+      const idx = g.players.findIndex(p => p.id === g.pending.player);
+      const choice = atlasGame.localDecision(g, ["steady", "expand", "cash"][idx % 3]);
+      assert.equal(atlasGame.applyDecision(g, choice.action, choice), true);
+    }
+    guard++;
+  }
+  assert.equal(g.phase, "finished");
+  assert.ok(g.winner);
+  assert.ok(g.round <= 1024);
+  assert.ok(g.players.every(p => Number.isFinite(p.cash) && p.cash >= 0));
+});

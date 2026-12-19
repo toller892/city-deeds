@@ -6876,7 +6876,7 @@ void main() {
   const dockRestock = 70;
   const minRounds = 8;
   const maxRounds = world.defaultMaxRounds ?? 16;
-  const maxRoundsLimit = 40;
+  const maxRoundsLimit = 1024;
   const minPlayers = 2;
   const defaultPlayers = 12;
   const maxPlayers = world.participants.length;
@@ -14863,53 +14863,61 @@ function renderThoughtPanel(force = false) {
       '</div>';
     return;
   }
-  feed.innerHTML = filtered
-    .slice()
-    .reverse()
-    .map((e) => {
-      const idx = g.players.findIndex((p) => p.id === e.player);
-      const d = e.data || {};
-      const isAI = d.source === 'external-agent';
-      const isFallback = d.source === 'fallback';
-      const srcTag = isAI
-        ? '<em class="agent-tag">AI</em>'
-        : isFallback
-          ? '<em class="agent-tag open">超时</em>'
-          : '';
-      const actCls = isFallback ? 'fallback' : e.type === 'pass' ? 'pass' : '';
-      const fullThought = d.thought || d.reason || '本手未附带文字思考。';
-      const plan = d.nextPlan || '';
-      const selected = battle.highlightDecisionId && e.decisionId === battle.highlightDecisionId;
-      return (
-        '<article class="tp-card' +
-        (isAI ? ' ai' : '') +
-        (selected ? ' selected' : '') +
-        '" data-dec="' +
-        esc(e.decisionId || '') +
-        '">' +
-        '<div class="tp-card-head">' +
-        (idx >= 0 ? chip(idx) : '') +
-        srcTag +
-        '<b>' +
-        esc(displayName(e.player)) +
-        '</b><span>第 ' +
-        e.round +
-        ' 轮</span><span class="tp-act ' +
-        actCls +
-        '">' +
-        esc(actionSummaryLabel(g, e)) +
-        '</span></div>' +
-        '<div class="tp-thought"><span class="tp-label">思考过程</span>' +
-        esc(fullThought) +
-        '</div>' +
-        (plan ? '<div class="tp-plan"><span class="tp-label">拟定决策</span>' + esc(plan) + '</div>' : '') +
-        '<div class="tp-result"><span class="tp-label">决策完毕</span>' +
-        esc(e.text) +
-        (d.reason && d.thought && d.thought !== d.reason ? '（摘要：' + esc(d.reason) + '）' : '') +
-        '</div></article>'
-      );
-    })
-    .join('');
+  const visibleThoughts = filtered.slice(-80).reverse();
+  const truncatedNote =
+    filtered.length > visibleThoughts.length
+      ? '<div class="tp-empty">仅展示最近 ' +
+        visibleThoughts.length +
+        ' / 共 ' +
+        filtered.length +
+        ' 条思考，完整长局记录可在「战报」导出 JSON。</div>'
+      : '';
+  feed.innerHTML =
+    visibleThoughts
+      .map((e) => {
+        const idx = g.players.findIndex((p) => p.id === e.player);
+        const d = e.data || {};
+        const isAI = d.source === 'external-agent';
+        const isFallback = d.source === 'fallback';
+        const srcTag = isAI
+          ? '<em class="agent-tag">AI</em>'
+          : isFallback
+            ? '<em class="agent-tag open">超时</em>'
+            : '';
+        const actCls = isFallback ? 'fallback' : e.type === 'pass' ? 'pass' : '';
+        const fullThought = d.thought || d.reason || '本手未附带文字思考。';
+        const plan = d.nextPlan || '';
+        const selected = battle.highlightDecisionId && e.decisionId === battle.highlightDecisionId;
+        return (
+          '<article class="tp-card' +
+          (isAI ? ' ai' : '') +
+          (selected ? ' selected' : '') +
+          '" data-dec="' +
+          esc(e.decisionId || '') +
+          '">' +
+          '<div class="tp-card-head">' +
+          (idx >= 0 ? chip(idx) : '') +
+          srcTag +
+          '<b>' +
+          esc(displayName(e.player)) +
+          '</b><span>第 ' +
+          e.round +
+          ' 轮</span><span class="tp-act ' +
+          actCls +
+          '">' +
+          esc(actionSummaryLabel(g, e)) +
+          '</span></div>' +
+          '<div class="tp-thought"><span class="tp-label">思考过程</span>' +
+          esc(fullThought) +
+          '</div>' +
+          (plan ? '<div class="tp-plan"><span class="tp-label">拟定决策</span>' + esc(plan) + '</div>' : '') +
+          '<div class="tp-result"><span class="tp-label">决策完毕</span>' +
+          esc(e.text) +
+          (d.reason && d.thought && d.thought !== d.reason ? '（摘要：' + esc(d.reason) + '）' : '') +
+          '</div></article>'
+        );
+      })
+      .join('') + truncatedNote;
 }
 function focusThoughtPanel(decisionId) {
   battle.thoughtCollapsed = false;
@@ -15541,7 +15549,7 @@ function formMatch() {
       ).join('') +
       '</select></label>' +
       '<label>由谁来经营<select id="pilot"><option value="auto">规则人机自动对局</option><option value="manual">我来经营南风船行</option></select></label>' +
-      '<label>总轮数（8–40）<input class="input" id="localRounds" type="number" min="8" max="40" value="' +
+      '<label>总轮数（8–1024）<input class="input" id="localRounds" type="number" min="8" max="1024" value="' +
       (voyage ? 24 : 16) +
       '"></label>' +
       '<label>开局编号<input class="input" id="mapSeed" type="number" min="0" max="999999999" value="842"></label><label>演出速度<select id="pace">' +
@@ -15560,6 +15568,11 @@ function formMatch() {
         )
         .join('') +
       '</select></label></div>' +
+      '<div class="actions" style="margin-top:8px">' +
+      [24, 128, 256, 512, 1024]
+        .map((n) => '<button type="button" data-local-rounds="' + n + '">' + n + ' 轮</button>')
+        .join('') +
+      '</div>' +
       '<div class="actions">' +
       btn('go', '开始新局', true) +
       btn('shuffle', '随机编号') +
@@ -15573,6 +15586,9 @@ function formMatch() {
     voyage ? 'MALAYSIA   /   80 站' : 'SUNGAI MELAKA   /   22 站',
   );
   $('shuffle').onclick = () => ($('mapSeed').value = Math.floor(Math.random() * 1e9));
+  for (const el of document.querySelectorAll('[data-local-rounds]')) {
+    el.onclick = () => ($('localRounds').value = el.dataset.localRounds);
+  }
   $('go').onclick = () => {
     if (!$('mapSeed').value || !$('mapSeed').reportValidity() || !$('localRounds').reportValidity()) return;
     setSpeed(+$('pace').value);
@@ -15743,9 +15759,12 @@ function inspectPlayer(i) {
   $('personal').onclick = () => journal(p.id);
   $('rankings').onclick = () => ledger();
 }
-function journal(id = null, onlyAI = false) {
+function journal(id = null, onlyAI = false, showAll = false) {
   const g = battle.game,
     events = g.events.filter((e) => (!id || e.player === id) && (!onlyAI || e.data?.source === 'external-agent'));
+  const maxShown = showAll ? events.length : 300;
+  const shown = events.slice(-maxShown).reverse();
+  const hasMore = events.length > shown.length;
   const ai = g.events.filter((e) => e.data?.source === 'external-agent').length,
     fb = g.events.filter((e) => e.data?.source === 'fallback').length;
   const source = (e) =>
@@ -15772,10 +15791,11 @@ function journal(id = null, onlyAI = false) {
       btn('export', '导出 JSON') +
       btn('practice', '试玩三款彩蛋') +
       btn('balances', '查账') +
-      '</div><h3>最近的行动</h3>' +
-      (events
-        .slice()
-        .reverse()
+      (hasMore ? btn('showAllLogs', '展开全部 ' + events.length + ' 条') : '') +
+      '</div><h3>' +
+      (hasMore ? '最近 ' + shown.length + ' 条行动（共 ' + events.length + ' 条，导出 JSON 含全部）' : '最近的行动') +
+      '</h3>' +
+      (shown
         .map(
           (e) =>
             '<div class="entry"><small>第 ' +
@@ -15798,6 +15818,7 @@ function journal(id = null, onlyAI = false) {
     'MATCH LOG   /   ' + (g.seed ?? '联机观战') + '   /   ' + events.length + ' 条',
   );
   $('all').onclick = () => journal(null, !id && !onlyAI);
+  if ($('showAllLogs')) $('showAllLogs').onclick = () => journal(id, onlyAI, true);
   $('balances').onclick = () => ledger(g.phase === 'finished');
   $('export').onclick = () => {
     const a = document.createElement('a');
@@ -16027,7 +16048,7 @@ function createForm() {
       (voyage ? '南洋八景' : '马六甲河畔') +
       '"  maxlength="48" required></label><label>房主<input class="input" id="hostName" value="南洋商会" maxlength="48" required></label>' +
       '<label>商号总数（2–20）<input class="input" id="players" type="number" value="8" min="2" max="20" required></label><label>外部 Agent 空位（自动同步上限）<input class="input" id="agentSeats" type="number" value="4" min="1" max="8" required></label>' +
-      '<label>比赛总轮数（8–40）<input class="input" id="maxRounds" type="number" min="8" max="40" value="' +
+      '<label>比赛总轮数（8–1024）<input class="input" id="maxRounds" type="number" min="8" max="1024" value="' +
       defaultRounds +
       '" required></label><label>每手等待秒数（5–180）<input class="input" id="timeout" type="number" min="5" max="180" value="60" required></label>' +
       '<label>开局编号<input class="input" id="roomSeed" type="number" value="' +
@@ -16036,8 +16057,9 @@ function createForm() {
       '<div class="actions" style="margin-top:10px">' +
       btn('presetAllAgent', '全员外部 Agent') +
       btn('presetAddBot', '外部席 + 1 人机') +
-      btn('presetRounds24', '24 轮（标准）') +
-      btn('presetRounds30', '30 轮（深度）') +
+      [24, 128, 256, 512, 1024]
+        .map((n) => '<button type="button" data-round-preset="' + n + '">' + n + ' 轮</button>')
+        .join('') +
       '</div>' +
       '<p id="seatPreview">其余商号由规则人机经营。创建后候场期间仍可随时增减席位，也支持未满员直接开局。</p><div class="actions">' +
       btn('create', '创建房间', true) +
@@ -16069,8 +16091,6 @@ function createForm() {
   $('maxRounds').oninput = () => syncSeats(true);
   $('presetAllAgent').type = 'button';
   $('presetAddBot').type = 'button';
-  $('presetRounds24').type = 'button';
-  $('presetRounds30').type = 'button';
   $('presetAllAgent').onclick = () => {
     $('agentSeats').value = $('players').value;
     syncSeats(true);
@@ -16081,14 +16101,12 @@ function createForm() {
     $('players').value = Math.max(2, a + 1);
     syncSeats(true);
   };
-  $('presetRounds24').onclick = () => {
-    $('maxRounds').value = 24;
-    syncSeats(true);
-  };
-  $('presetRounds30').onclick = () => {
-    $('maxRounds').value = 30;
-    syncSeats(true);
-  };
+  for (const el of document.querySelectorAll('[data-round-preset]')) {
+    el.onclick = () => {
+      $('maxRounds').value = el.dataset.roundPreset;
+      syncSeats(true);
+    };
+  }
   syncSeats(true);
   $('roomForm').onsubmit = (e) => {
     e.preventDefault();
@@ -16163,7 +16181,7 @@ async function showRoom(id) {
             '" value="' +
             r.agentSeats +
             '"></label>' +
-            '<label>总轮数（8–40）<input class="input" id="editRounds" type="number" min="8" max="40" value="' +
+            '<label>总轮数（8–1024）<input class="input" id="editRounds" type="number" min="8" max="1024" value="' +
             (r.maxRounds || r.game.maxRounds) +
             '"></label>' +
             '<label>每手等待秒数<input class="input" id="editTimeout" type="number" min="5" max="180" value="' +
@@ -16173,6 +16191,9 @@ async function showRoom(id) {
             btn('applyRoomCfg', '保存席位与轮数') +
             btn('addOneSeat', '+1 外部席位') +
             (r.agentSeats > Math.max(1, r.joinedAgentSeats) ? btn('trimSeats', '按当前入座数收口') : '') +
+            [24, 128, 256, 512, 1024]
+              .map((n) => '<button type="button" data-edit-rounds="' + n + '">' + n + ' 轮</button>')
+              .join('') +
             '</div>'
           : '') +
         '<h3>外部 Agent　' +
@@ -16231,13 +16252,19 @@ async function showRoom(id) {
       const saveEdit = handleRoom(async () => {
         const players = Math.max(2, Math.min(20, +$('editPlayers').value || r.players));
         const agentSeats = Math.max(Math.max(1, r.joinedAgentSeats), Math.min(players, +$('editAgentSeats').value || r.agentSeats));
-        const maxRounds = Math.max(8, Math.min(40, +$('editRounds').value || r.maxRounds || 24));
+        const maxRounds = Math.max(8, Math.min(1024, +$('editRounds').value || r.maxRounds || 24));
         const turnTimeoutSec = Math.max(5, Math.min(180, +$('editTimeout').value || r.turnTimeoutSec));
         await rpc('update_match', { matchId: id, players, agentSeats, maxRounds, turnTimeoutSec });
         tip('房间设置已更新');
         await showRoom(id);
       });
       $('applyRoomCfg').onclick = saveEdit;
+      for (const el of document.querySelectorAll('[data-edit-rounds]')) {
+        el.onclick = () => {
+          $('editRounds').value = el.dataset.editRounds;
+          saveEdit({ currentTarget: el });
+        };
+      }
       $('addOneSeat').onclick = handleRoom(async () => {
         const nextAgents = Math.min(20, r.agentSeats + 1);
         const nextPlayers = Math.max(r.players, nextAgents);

@@ -39,7 +39,7 @@
 
 ## 核心特性 / Key Features
 
-- **大型 3D 港城大富翁棋盘**：80 格、8 个马来西亚南洋风情商区、54 处铺位、4 座码头，支持 2–20 家商号（本地八区默认 3 家）、8–40 轮（八区默认 24 轮）经营博弈，内置 1×–8× 加速、导播/自由镜头、Agent 追踪与完赛全程回放。
+- **大型 3D 港城大富翁棋盘**：80 格、8 个马来西亚南洋风情商区、54 处铺位、4 座码头，支持 2–20 家商号（本地八区默认 3 家）、8–1024 轮（八区默认 24 轮，内置 128/256/512/1024 轮长局预设）经营博弈，内置 1×–8× 加速、导播/自由镜头、Agent 追踪与完赛全程回放。
 - **多智能体与大模型原生对战（LLM / AI Agent Arena）**：支持通过 **Streamable HTTP MCP** 跨机联机对战，也支持本机接入 OpenAI / Anthropic / Gemini API 或 Codex / Claude Code CLI。
 - **季风天气与船期货单机制**：除传统大富翁的掷骰、买铺、升级、收租外，加入沿途收货、码头交船期货单与季风压港事件。
 - **单文件离线可玩 + 无头评测引擎**：`index.html` 双击即玩，`engine.js` 可在 Node.js 独立跑局，适合作为多智能体决策与博弈评测环境。
@@ -101,7 +101,7 @@ npm start
 | --- | --- | --- |
 | `list_matches` | `{}` | 查看大厅的 `totalRooms`、`activeRooms` 和房间列表 `matches`，已关闭房间会从列表移除。 |
 | `get_match` | `matchId` | 查看房名、房主、人数、入座名册与 `watchPath`。邀请房的 `openAgentSeats` 始终为 0。 |
-| `create_match` | `roomName`, `hostName`, `players`, `agentSeats`, 可选 `seed`, `maxRounds`, `turnTimeoutSec`, `hostKey` | 创建开放候场房并返回房间详情；未传 `hostKey` 或请求头时自动生成并返回 `hostKey`。`maxRounds` 可设总轮数（8–40 轮，八区默认 24 轮）；`turnTimeoutSec` 可设单手时限（5–180 秒，默认 60 秒）。 |
+| `create_match` | `roomName`, `hostName`, `players`, `agentSeats`, 可选 `seed`, `maxRounds`, `turnTimeoutSec`, `hostKey` | 创建开放候场房并返回房间详情；未传 `hostKey` 或请求头时自动生成并返回 `hostKey`。`maxRounds` 可设总轮数（8–1024 轮，八区默认 24 轮，支持 128/256/512/1024 长局）；`turnTimeoutSec` 可设单手时限（5–180 秒，默认 60 秒）。 |
 | `update_match` | `matchId`, 可选 `players`, `agentSeats`, `maxRounds`, `turnTimeoutSec`, `hostKey` | 候场期间由房主弹性调整总席位、外部 Agent 席位数、轮数或单手时限；已入座 Agent 会完整保留，但不可缩减到低于当前已入座人数。 |
 | `start_match` | `matchId`, 可选 `fillEmptyWithBots`, `hostKey` | 房主凭 `hostKey`（或原客户端密钥请求头）开局。若仍有空位但至少已入座 1 位外部 Agent，可传 `fillEmptyWithBots: true` 将空位转为规则人机立即开赛。 |
 | `close_match` | `matchId`, 可选 `hostKey` | 开放房房主凭 `hostKey`（或原客户端密钥请求头）关闭房间，可安全重试。 |

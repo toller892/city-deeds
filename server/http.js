@@ -17,7 +17,7 @@ const createInput = z.strictObject({
   seed: z.number().int().min(0).max(999999999).nullable().optional(),
   players: z.number().int().min(2).max(20),
   agentSeats: z.number().int().min(1).max(20),
-  maxRounds: z.number().int().min(8).max(40).optional(),
+  maxRounds: z.number().int().min(8).max(1024).optional(),
   turnTimeoutSec: z.number().int().min(5).max(180).optional(),
 });
 const hostInput = z.strictObject({ hostToken: z.string().min(1).max(128) });

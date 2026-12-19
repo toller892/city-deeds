@@ -135,7 +135,7 @@ function createRooms({ gameApi: CityGame = defaultGame, dataFile, turnTimeoutMs 
       throw new GameError(400, "invalid_timeout", "单手思考时限须为 5–180 秒的整数。");
     }
     const minRounds = CityGame.rules.minRounds ?? 8;
-    const maxRoundsLimit = CityGame.rules.maxRoundsLimit ?? 40;
+    const maxRoundsLimit = CityGame.rules.maxRoundsLimit ?? 1024;
     const defaultRounds = CityGame.rules.tiles >= 80 ? 24 : CityGame.rules.maxRounds;
     const targetRounds = maxRounds ?? defaultRounds;
     if (!Number.isInteger(targetRounds) || targetRounds < minRounds || targetRounds > maxRoundsLimit) {
@@ -268,7 +268,7 @@ function createRooms({ gameApi: CityGame = defaultGame, dataFile, turnTimeoutMs 
     const nextRounds = maxRounds ?? current.game.maxRounds;
     const nextTimeoutMs = turnTimeoutSec != null ? turnTimeoutSec * 1000 : roomTimeoutMs(current);
     const minRounds = CityGame.rules.minRounds ?? 8;
-    const maxRoundsLimit = CityGame.rules.maxRoundsLimit ?? 40;
+    const maxRoundsLimit = CityGame.rules.maxRoundsLimit ?? 1024;
     if (!Number.isInteger(nextPlayers) || nextPlayers < CityGame.rules.minPlayers || nextPlayers > CityGame.rules.maxPlayers) {
       throw new GameError(400, "invalid_seats", "商号总数须为 2–20 的整数。");
     }

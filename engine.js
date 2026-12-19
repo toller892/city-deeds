@@ -13,7 +13,7 @@
   const dockRestock = 70;
   const minRounds = 8;
   const maxRounds = world.defaultMaxRounds ?? 16;
-  const maxRoundsLimit = 40;
+  const maxRoundsLimit = 1024;
   const minPlayers = 2;
   const defaultPlayers = 12;
   const maxPlayers = world.participants.length;

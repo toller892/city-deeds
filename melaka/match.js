@@ -324,53 +324,61 @@ function renderThoughtPanel(force = false) {
       '</div>';
     return;
   }
-  feed.innerHTML = filtered
-    .slice()
-    .reverse()
-    .map((e) => {
-      const idx = g.players.findIndex((p) => p.id === e.player);
-      const d = e.data || {};
-      const isAI = d.source === 'external-agent';
-      const isFallback = d.source === 'fallback';
-      const srcTag = isAI
-        ? '<em class="agent-tag">AI</em>'
-        : isFallback
-          ? '<em class="agent-tag open">超时</em>'
-          : '';
-      const actCls = isFallback ? 'fallback' : e.type === 'pass' ? 'pass' : '';
-      const fullThought = d.thought || d.reason || '本手未附带文字思考。';
-      const plan = d.nextPlan || '';
-      const selected = battle.highlightDecisionId && e.decisionId === battle.highlightDecisionId;
-      return (
-        '<article class="tp-card' +
-        (isAI ? ' ai' : '') +
-        (selected ? ' selected' : '') +
-        '" data-dec="' +
-        esc(e.decisionId || '') +
-        '">' +
-        '<div class="tp-card-head">' +
-        (idx >= 0 ? chip(idx) : '') +
-        srcTag +
-        '<b>' +
-        esc(displayName(e.player)) +
-        '</b><span>第 ' +
-        e.round +
-        ' 轮</span><span class="tp-act ' +
-        actCls +
-        '">' +
-        esc(actionSummaryLabel(g, e)) +
-        '</span></div>' +
-        '<div class="tp-thought"><span class="tp-label">思考过程</span>' +
-        esc(fullThought) +
-        '</div>' +
-        (plan ? '<div class="tp-plan"><span class="tp-label">拟定决策</span>' + esc(plan) + '</div>' : '') +
-        '<div class="tp-result"><span class="tp-label">决策完毕</span>' +
-        esc(e.text) +
-        (d.reason && d.thought && d.thought !== d.reason ? '（摘要：' + esc(d.reason) + '）' : '') +
-        '</div></article>'
-      );
-    })
-    .join('');
+  const visibleThoughts = filtered.slice(-80).reverse();
+  const truncatedNote =
+    filtered.length > visibleThoughts.length
+      ? '<div class="tp-empty">仅展示最近 ' +
+        visibleThoughts.length +
+        ' / 共 ' +
+        filtered.length +
+        ' 条思考，完整长局记录可在「战报」导出 JSON。</div>'
+      : '';
+  feed.innerHTML =
+    visibleThoughts
+      .map((e) => {
+        const idx = g.players.findIndex((p) => p.id === e.player);
+        const d = e.data || {};
+        const isAI = d.source === 'external-agent';
+        const isFallback = d.source === 'fallback';
+        const srcTag = isAI
+          ? '<em class="agent-tag">AI</em>'
+          : isFallback
+            ? '<em class="agent-tag open">超时</em>'
+            : '';
+        const actCls = isFallback ? 'fallback' : e.type === 'pass' ? 'pass' : '';
+        const fullThought = d.thought || d.reason || '本手未附带文字思考。';
+        const plan = d.nextPlan || '';
+        const selected = battle.highlightDecisionId && e.decisionId === battle.highlightDecisionId;
+        return (
+          '<article class="tp-card' +
+          (isAI ? ' ai' : '') +
+          (selected ? ' selected' : '') +
+          '" data-dec="' +
+          esc(e.decisionId || '') +
+          '">' +
+          '<div class="tp-card-head">' +
+          (idx >= 0 ? chip(idx) : '') +
+          srcTag +
+          '<b>' +
+          esc(displayName(e.player)) +
+          '</b><span>第 ' +
+          e.round +
+          ' 轮</span><span class="tp-act ' +
+          actCls +
+          '">' +
+          esc(actionSummaryLabel(g, e)) +
+          '</span></div>' +
+          '<div class="tp-thought"><span class="tp-label">思考过程</span>' +
+          esc(fullThought) +
+          '</div>' +
+          (plan ? '<div class="tp-plan"><span class="tp-label">拟定决策</span>' + esc(plan) + '</div>' : '') +
+          '<div class="tp-result"><span class="tp-label">决策完毕</span>' +
+          esc(e.text) +
+          (d.reason && d.thought && d.thought !== d.reason ? '（摘要：' + esc(d.reason) + '）' : '') +
+          '</div></article>'
+        );
+      })
+      .join('') + truncatedNote;
 }
 function focusThoughtPanel(decisionId) {
   battle.thoughtCollapsed = false;
@@ -1002,7 +1010,7 @@ function formMatch() {
       ).join('') +
       '</select></label>' +
       '<label>由谁来经营<select id="pilot"><option value="auto">规则人机自动对局</option><option value="manual">我来经营南风船行</option></select></label>' +
-      '<label>总轮数（8–40）<input class="input" id="localRounds" type="number" min="8" max="40" value="' +
+      '<label>总轮数（8–1024）<input class="input" id="localRounds" type="number" min="8" max="1024" value="' +
       (voyage ? 24 : 16) +
       '"></label>' +
       '<label>开局编号<input class="input" id="mapSeed" type="number" min="0" max="999999999" value="842"></label><label>演出速度<select id="pace">' +
@@ -1021,6 +1029,11 @@ function formMatch() {
         )
         .join('') +
       '</select></label></div>' +
+      '<div class="actions" style="margin-top:8px">' +
+      [24, 128, 256, 512, 1024]
+        .map((n) => '<button type="button" data-local-rounds="' + n + '">' + n + ' 轮</button>')
+        .join('') +
+      '</div>' +
       '<div class="actions">' +
       btn('go', '开始新局', true) +
       btn('shuffle', '随机编号') +
@@ -1034,6 +1047,9 @@ function formMatch() {
     voyage ? 'MALAYSIA   /   80 站' : 'SUNGAI MELAKA   /   22 站',
   );
   $('shuffle').onclick = () => ($('mapSeed').value = Math.floor(Math.random() * 1e9));
+  for (const el of document.querySelectorAll('[data-local-rounds]')) {
+    el.onclick = () => ($('localRounds').value = el.dataset.localRounds);
+  }
   $('go').onclick = () => {
     if (!$('mapSeed').value || !$('mapSeed').reportValidity() || !$('localRounds').reportValidity()) return;
     setSpeed(+$('pace').value);
@@ -1204,9 +1220,12 @@ function inspectPlayer(i) {
   $('personal').onclick = () => journal(p.id);
   $('rankings').onclick = () => ledger();
 }
-function journal(id = null, onlyAI = false) {
+function journal(id = null, onlyAI = false, showAll = false) {
   const g = battle.game,
     events = g.events.filter((e) => (!id || e.player === id) && (!onlyAI || e.data?.source === 'external-agent'));
+  const maxShown = showAll ? events.length : 300;
+  const shown = events.slice(-maxShown).reverse();
+  const hasMore = events.length > shown.length;
   const ai = g.events.filter((e) => e.data?.source === 'external-agent').length,
     fb = g.events.filter((e) => e.data?.source === 'fallback').length;
   const source = (e) =>
@@ -1233,10 +1252,11 @@ function journal(id = null, onlyAI = false) {
       btn('export', '导出 JSON') +
       btn('practice', '试玩三款彩蛋') +
       btn('balances', '查账') +
-      '</div><h3>最近的行动</h3>' +
-      (events
-        .slice()
-        .reverse()
+      (hasMore ? btn('showAllLogs', '展开全部 ' + events.length + ' 条') : '') +
+      '</div><h3>' +
+      (hasMore ? '最近 ' + shown.length + ' 条行动（共 ' + events.length + ' 条，导出 JSON 含全部）' : '最近的行动') +
+      '</h3>' +
+      (shown
         .map(
           (e) =>
             '<div class="entry"><small>第 ' +
@@ -1259,6 +1279,7 @@ function journal(id = null, onlyAI = false) {
     'MATCH LOG   /   ' + (g.seed ?? '联机观战') + '   /   ' + events.length + ' 条',
   );
   $('all').onclick = () => journal(null, !id && !onlyAI);
+  if ($('showAllLogs')) $('showAllLogs').onclick = () => journal(id, onlyAI, true);
   $('balances').onclick = () => ledger(g.phase === 'finished');
   $('export').onclick = () => {
     const a = document.createElement('a');

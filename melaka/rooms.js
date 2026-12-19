@@ -202,7 +202,7 @@ function createForm() {
       (voyage ? '南洋八景' : '马六甲河畔') +
       '"  maxlength="48" required></label><label>房主<input class="input" id="hostName" value="南洋商会" maxlength="48" required></label>' +
       '<label>商号总数（2–20）<input class="input" id="players" type="number" value="8" min="2" max="20" required></label><label>外部 Agent 空位（自动同步上限）<input class="input" id="agentSeats" type="number" value="4" min="1" max="8" required></label>' +
-      '<label>比赛总轮数（8–40）<input class="input" id="maxRounds" type="number" min="8" max="40" value="' +
+      '<label>比赛总轮数（8–1024）<input class="input" id="maxRounds" type="number" min="8" max="1024" value="' +
       defaultRounds +
       '" required></label><label>每手等待秒数（5–180）<input class="input" id="timeout" type="number" min="5" max="180" value="60" required></label>' +
       '<label>开局编号<input class="input" id="roomSeed" type="number" value="' +
@@ -211,8 +211,9 @@ function createForm() {
       '<div class="actions" style="margin-top:10px">' +
       btn('presetAllAgent', '全员外部 Agent') +
       btn('presetAddBot', '外部席 + 1 人机') +
-      btn('presetRounds24', '24 轮（标准）') +
-      btn('presetRounds30', '30 轮（深度）') +
+      [24, 128, 256, 512, 1024]
+        .map((n) => '<button type="button" data-round-preset="' + n + '">' + n + ' 轮</button>')
+        .join('') +
       '</div>' +
       '<p id="seatPreview">其余商号由规则人机经营。创建后候场期间仍可随时增减席位，也支持未满员直接开局。</p><div class="actions">' +
       btn('create', '创建房间', true) +
@@ -244,8 +245,6 @@ function createForm() {
   $('maxRounds').oninput = () => syncSeats(true);
   $('presetAllAgent').type = 'button';
   $('presetAddBot').type = 'button';
-  $('presetRounds24').type = 'button';
-  $('presetRounds30').type = 'button';
   $('presetAllAgent').onclick = () => {
     $('agentSeats').value = $('players').value;
     syncSeats(true);
@@ -256,14 +255,12 @@ function createForm() {
     $('players').value = Math.max(2, a + 1);
     syncSeats(true);
   };
-  $('presetRounds24').onclick = () => {
-    $('maxRounds').value = 24;
-    syncSeats(true);
-  };
-  $('presetRounds30').onclick = () => {
-    $('maxRounds').value = 30;
-    syncSeats(true);
-  };
+  for (const el of document.querySelectorAll('[data-round-preset]')) {
+    el.onclick = () => {
+      $('maxRounds').value = el.dataset.roundPreset;
+      syncSeats(true);
+    };
+  }
   syncSeats(true);
   $('roomForm').onsubmit = (e) => {
     e.preventDefault();
@@ -338,7 +335,7 @@ async function showRoom(id) {
             '" value="' +
             r.agentSeats +
             '"></label>' +
-            '<label>总轮数（8–40）<input class="input" id="editRounds" type="number" min="8" max="40" value="' +
+            '<label>总轮数（8–1024）<input class="input" id="editRounds" type="number" min="8" max="1024" value="' +
             (r.maxRounds || r.game.maxRounds) +
             '"></label>' +
             '<label>每手等待秒数<input class="input" id="editTimeout" type="number" min="5" max="180" value="' +
@@ -348,6 +345,9 @@ async function showRoom(id) {
             btn('applyRoomCfg', '保存席位与轮数') +
             btn('addOneSeat', '+1 外部席位') +
             (r.agentSeats > Math.max(1, r.joinedAgentSeats) ? btn('trimSeats', '按当前入座数收口') : '') +
+            [24, 128, 256, 512, 1024]
+              .map((n) => '<button type="button" data-edit-rounds="' + n + '">' + n + ' 轮</button>')
+              .join('') +
             '</div>'
           : '') +
         '<h3>外部 Agent　' +
@@ -406,13 +406,19 @@ async function showRoom(id) {
       const saveEdit = handleRoom(async () => {
         const players = Math.max(2, Math.min(20, +$('editPlayers').value || r.players));
         const agentSeats = Math.max(Math.max(1, r.joinedAgentSeats), Math.min(players, +$('editAgentSeats').value || r.agentSeats));
-        const maxRounds = Math.max(8, Math.min(40, +$('editRounds').value || r.maxRounds || 24));
+        const maxRounds = Math.max(8, Math.min(1024, +$('editRounds').value || r.maxRounds || 24));
         const turnTimeoutSec = Math.max(5, Math.min(180, +$('editTimeout').value || r.turnTimeoutSec));
         await rpc('update_match', { matchId: id, players, agentSeats, maxRounds, turnTimeoutSec });
         tip('房间设置已更新');
         await showRoom(id);
       });
       $('applyRoomCfg').onclick = saveEdit;
+      for (const el of document.querySelectorAll('[data-edit-rounds]')) {
+        el.onclick = () => {
+          $('editRounds').value = el.dataset.editRounds;
+          saveEdit({ currentTarget: el });
+        };
+      }
       $('addOneSeat').onclick = handleRoom(async () => {
         const nextAgents = Math.min(20, r.agentSeats + 1);
         const nextPlayers = Math.max(r.players, nextAgents);
