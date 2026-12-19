@@ -626,10 +626,19 @@ function watch(snapshot, initialTrack) {
       if (token !== battle.epoch) return;
     }
     if (decEv && !quiet) {
+      const ownedCount =
+        (r.game.tiles || []).filter((t) => t.owner === decEv.player).length + (decEv.type === 'sell' ? 1 : 0);
       const topic = offerEv
-        ? offerContextLine(r.game, { ...offerEv.data, tile: offerEv.data?.tile ?? decEv.data?.tile })
+        ? offerContextLine(r.game, {
+            ...offerEv.data,
+            player: decEv.player,
+            ownedCount,
+            tile: offerEv.data?.tile ?? decEv.data?.tile,
+          })
         : offerContextLine(r.game, {
             kind: decEv.data?.kind || decEv.type,
+            player: decEv.player,
+            ownedCount,
             tile: decEv.data?.tile,
             cost: decEv.data?.cost,
           });

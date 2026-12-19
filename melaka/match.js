@@ -163,7 +163,12 @@ function offerContextLine(g, offer) {
   const tile = g.tiles?.[offer.tile];
   const tileName = offer.name || tile?.name || '当前地点';
   if (CityGame.arcades[offer.kind]) return '遭遇「' + CityGame.arcades[offer.kind] + '」· ' + tileName;
-  if (offer.kind === 'manage') return '检视持仓 · ' + tileName + '（现有 ' + (offer.portfolio?.length || 0) + ' 间店）';
+  if (offer.kind === 'manage') {
+    const ownedCount = Array.isArray(offer.portfolio)
+      ? offer.portfolio.length
+      : offer.ownedCount ?? (offer.player ? (g.tiles || []).filter((t) => t.owner === offer.player).length : 0);
+    return '检视持仓 · ' + tileName + '（现有 ' + ownedCount + ' 间店）';
+  }
   const act = offer.kind === 'upgrade' ? '扩建' : '买下';
   const rent = offer.rentAfter ?? (tile ? CityGame.rentFor(g, tile) : null);
   return '评估' + act + '「' + tileName + '」· ' + (offer.cost ?? 0) + ' 元' + (rent ? ' / 租金 ' + rent : '');
@@ -262,14 +267,16 @@ function renderThoughtPanel(force = false) {
     feed = $('thoughtFeed');
   if (!panel || !toggle || !liveBox || !feed || !battle.game) return;
   const g = battle.game;
+  const b = battle.bubble;
+  const pendingLiveId = b && (b.stage === 'thinking' || b.stage === 'planning') && b.decisionId ? b.decisionId : '';
   const all = decisionEventsOf(g);
+  const settled = pendingLiveId ? all.filter((e) => e.decisionId !== pendingLiveId) : all;
   const countEl = $('thoughtCount'),
     badgeEl = $('thoughtToggleBadge');
-  if (countEl) countEl.textContent = String(all.length);
-  if (badgeEl) badgeEl.textContent = String(all.length);
+  if (countEl) countEl.textContent = String(settled.length);
+  if (badgeEl) badgeEl.textContent = String(settled.length);
   panel.hidden = battle.thoughtCollapsed;
   toggle.hidden = !battle.thoughtCollapsed;
-  const b = battle.bubble;
   if (b && (b.stage === 'thinking' || b.stage === 'planning')) {
     const idx = g.players.findIndex((p) => p.id === b.seatId);
     const stageText = b.stage === 'planning' ? '🎯 准备决策' : '💭 正在思考';
@@ -296,8 +303,9 @@ function renderThoughtPanel(force = false) {
     liveBox.innerHTML = '';
   }
   const key = [
-    all.length,
-    all.at(-1)?.decisionId || '',
+    settled.length,
+    settled.at(-1)?.decisionId || '',
+    pendingLiveId,
     battle.thoughtFilter,
     battle.tracked || '',
     battle.highlightDecisionId || '',
@@ -308,7 +316,7 @@ function renderThoughtPanel(force = false) {
   for (const btnEl of panel.querySelectorAll('[data-tf]')) {
     btnEl.setAttribute('aria-pressed', String(btnEl.dataset.tf === battle.thoughtFilter));
   }
-  const filtered = all.filter((e) => {
+  const filtered = settled.filter((e) => {
     if (battle.thoughtFilter === 'ai') return e.data?.source === 'external-agent' || e.data?.source === 'fallback';
     if (battle.thoughtFilter === 'focus') return battle.tracked ? e.player === battle.tracked : e.player === battle.focus;
     return true;
